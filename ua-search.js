@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.0]');
+  a.unshift('[UA Search 1.5.1]');
   console.log.apply(console,a);
  }
 }
@@ -1459,8 +1459,8 @@ function Page(o) {
    body.append(
     $('<div class="uas133-empty"></div>')
      .text(
-      loading ?
-      'Завантаження…' :
+      (loading||hasMore) ?
+      'Пошук на наступних сторінках…' :
       'Немає результатів для вибраних фільтрів'
      )
    );
@@ -1489,7 +1489,7 @@ function Page(o) {
   );
 
   var genreMissing=settings.genre!=='all'&&allItems.length>0&&!allItems.some(function(it){return genresOf(it).length>0;});
-  updateStatus(genreMissing?'Жанри не надані джерелом — показано всі фільми':(loading?'Завантаження…':''));
+  updateStatus(genreMissing?'Очікування метаданих жанрів':(loading?'Завантаження…':''));
 
   try {Lampa.Layer.update();}
   catch(e) {}
@@ -1566,8 +1566,8 @@ function Page(o) {
 
    if(!hasMore)
     updateStatus('Кінець каталогу');
-   else if(!visibleItems.length)
-    loadNext();
+   else if(query||!visibleItems.length)
+    setTimeout(function(){if(!destroyed&&view==='catalog')loadNext();},250);
 
   }).catch(function(e) {
    if(destroyed || token!==requestId) return;
@@ -2368,7 +2368,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.0',[
+ openMenuGroup('UA Search 1.5.1',[
   {title:'⌕ Пошук',value:'search_sources'},
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
@@ -2429,7 +2429,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.0 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.1 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
