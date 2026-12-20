@@ -411,7 +411,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.4.4]');
+  a.unshift('[UA Search 1.4.5]');
   console.log.apply(console,a);
  }
 }
@@ -915,7 +915,7 @@ function finishSearch(session,value) {
 
   log('Search submitted:',text);
 
-  show(text,'new','Пошук: '+text);
+  show(text,session.category||'new','Пошук: '+text);
 
  } else {
   restoreAfterSearch(session,'empty callback');
@@ -946,7 +946,7 @@ function isSearchInputVisible() {
  return false;
 }
 
-function search() {
+function search(category) {
  if(searchSession && !searchSession.finished) {
   log('Search already active');
   return;
@@ -954,6 +954,7 @@ function search() {
 
  var session = {
   id:++searchSessionId,
+  category:typeof category==='string'?category:'new',
   finished:false,
   openedAt:Date.now(),
   seenInput:false,
@@ -2365,7 +2366,8 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.4.4',[
+ openMenuGroup('UA Search 1.4.5',[
+  {title:'⌕ Пошук',value:'search_sources'},
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2382,6 +2384,8 @@ function openMenuGroup(title,choices,sub){
   if(value.indexOf('watch_')===0)return show('',value,item.title);
   if(value==='group_uakino')return setTimeout(function(){openMenuGroup('UA Kino',[{title:'⌕ Пошук',value:'search'}].concat(CATS.map(function(c){return {title:c[1],value:c[0]};})),true);},100);
   if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[{title:'Фільми',value:'ext_uaserials'},{title:'Серіали',value:'ext_uaserials_series'}],true);},100);
+  if(value==='search_sources')return setTimeout(function(){openMenuGroup('Пошук · джерело',[{title:'UA Serials · Фільми',value:'find_ext_uaserials'},{title:'UA Serials · Серіали',value:'find_ext_uaserials_series'},{title:'UAFLIX',value:'find_ext_uafix'},{title:'UA Kino',value:'find_new'}],true);},100);
+  if(value.indexOf('find_')===0)return setTimeout(function(){search(value.slice(5));},180);
   if(value==='search')return setTimeout(search,180);
   if(value.indexOf('ext_')===0){var source=EXTERNAL_SOURCES[value.slice(4)];if(source)show('',value,source.name);return;}
   var cat=CATS.filter(function(c){return c[0]===value;})[0];if(cat)show('',value,cat[1]);
@@ -2423,7 +2427,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.4.4 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.4.5 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
