@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.1]');
+  a.unshift('[UA Search 1.5.2]');
   console.log.apply(console,a);
  }
 }
@@ -1459,13 +1459,14 @@ function Page(o) {
    body.append(
     $('<div class="uas133-empty"></div>')
      .text(
-      (loading||hasMore) ?
-      'Пошук на наступних сторінках…' :
+      loading ?
+      'Завантаження…' :
       'Немає результатів для вибраних фільтрів'
      )
    );
 
-   updateStatus(loading?'Завантаження…':hasMore?'Пошук на наступних сторінках…':'');
+   if(hasMore&&!loading){var more=$('<div class="uas133-filter selector"></div>').text('Завантажити наступну сторінку');more.on('hover:enter',loadNext);body.append(more);tiles.push(more[0]);try{Lampa.Layer.update();}catch(e){}}
+   updateStatus(loading?'Завантаження…':hasMore?'Продовження вручну':'');
    return;
   }
 
@@ -1521,7 +1522,7 @@ function Page(o) {
  function loadNext() {
   if(destroyed || loading || !hasMore) return;
 
-  if(page>=MAX_PAGES&&!query&&settings.genre==='all'&&settings.year==='all'&&!settings.rating) {
+  if(page>=MAX_PAGES) {
    hasMore=false;
    updateStatus('Ліміт сторінок');
    return;
@@ -1562,12 +1563,12 @@ function Page(o) {
    }
 
    draw(true);
-   hydrateTitleInfo(items);
+   // No background metadata requests: only explicit detail navigation.
 
    if(!hasMore)
     updateStatus('Кінець каталогу');
    else if(query||!visibleItems.length)
-    setTimeout(function(){if(!destroyed&&view==='catalog')loadNext();},250);
+    updateStatus('Для продовження завантажте наступну сторінку вручну');
 
   }).catch(function(e) {
    if(destroyed || token!==requestId) return;
@@ -1667,7 +1668,7 @@ function Page(o) {
    settings[type]=v;
    renderFilters();
    draw(true);
-   if(!visibleItems.length&&hasMore)loadNext();
+   // Filters never initiate background requests.
   });
  }
  function renderFilters(){
@@ -2029,7 +2030,7 @@ function mergeTitleInfo(item,info){
 }
 function cachedTitleInfo(item){
  var cached=titleInfoCache[item.url];
- if(cached&&Date.now()-cached.time<3600000){mergeTitleInfo(item,cached.info);return true;}
+ if(cached&&Date.now()-cached.time<86400000){mergeTitleInfo(item,cached.info);return true;}
  return false;
 }
 function titleInfo(item){
@@ -2039,7 +2040,7 @@ function titleInfo(item){
  pumpTitleInfo();return titleInfoPending[item.url];
 }
 function pumpTitleInfo(){
- while(titleInfoActive<3&&titleInfoQueue.length){
+ while(titleInfoActive<1&&titleInfoQueue.length){
   (function(job){
    titleInfoActive++;
    window.UASerialsTortuga.info(job.url).then(function(info){
@@ -2048,16 +2049,21 @@ function pumpTitleInfo(){
   })(titleInfoQueue.shift());
  }
 }
+var externalLastRequest=0,externalBusy=false,externalStopped={};
 function externalList(cat,page){
  var src=EXTERNAL_SOURCES[cat.slice(4)];
  if(!src)return Promise.resolve([]);
+ var host=new URL(src.url).hostname;
+ if(externalStopped[host])return Promise.reject(Error('Джерело призупинено після помилки або блокування. Не повторюйте запити.'));
+ if(externalBusy||Date.now()-externalLastRequest<5000)return Promise.reject(Error('Зачекайте щонайменше 5 секунд перед наступною сторінкою'));
+ externalBusy=true;externalLastRequest=Date.now();
  var pageUrl=page===1?src.url:src.url+'page/'+page+'/';
  return new Promise(function(resolve,reject){
   var done=false;
   var timer=setTimeout(function(){finish(Error('Таймаут джерела'));},16000);
   function finish(err,items){
-   if(done)return;done=true;clearTimeout(timer);
-   if(err)reject(err);else resolve(items);
+   if(done)return;done=true;clearTimeout(timer);externalBusy=false;
+   if(err){externalStopped[host]=true;reject(err);}else resolve(items);
   }
   try{
    var req=new Lampa.Reguest();
@@ -2065,6 +2071,7 @@ function externalList(cat,page){
    req.native(pageUrl,function(raw){
     try{
      var html=typeof raw==='string'?raw:(raw&&typeof raw.data==='string'?raw.data:JSON.stringify(raw||''));
+     if(/network.{0,30}ban|your (?:ip|network).{0,40}block|access denied|too many requests|cf-chl|just a moment|мереж.{0,30}(?:заблок|бан)/i.test(html))return finish(Error('Джерело повідомило про блокування; запити зупинено'));
      var doc=new DOMParser().parseFromString(String(html),'text/html');
      var anchors=doc.querySelectorAll('a[href]'),items=[],seen={};
      for(var i=0;i<anchors.length;i++){
@@ -2368,7 +2375,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.1',[
+ openMenuGroup('UA Search 1.5.2',[
   {title:'⌕ Пошук',value:'search_sources'},
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
@@ -2429,7 +2436,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.1 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.2 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
