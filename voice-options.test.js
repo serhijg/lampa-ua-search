@@ -1,0 +1,12 @@
+'use strict';
+var assert = require('assert');
+var model = require('./voice-options');
+var options = model.voiceOptions([{tabName:'Плеєр',episodes:[{title:'1+1'},{title:'Новий канал'},{title:'Дубляж'}]},{tabName:'Трейлер',episodes:[{title:'Trailer'}]}]);
+assert.strictEqual(options.length,3);
+assert.strictEqual(model.chooseVoice(options,'Новий канал').index,1);
+assert.strictEqual(model.chooseVoice(options,'unknown').index,0);
+assert.strictEqual(model.chooseVoice([],null),null);
+assert.deepStrictEqual(model.voiceOptions(null),[]);
+assert.deepStrictEqual(model.voiceOptions([{disabled:true,episodes:[{title:'x'}]}]),[]);
+assert.deepStrictEqual(model.voiceOptions([{seasons:[],episodes:[{title:'x'}]}]),[]);
+console.log('7 assertions passed');
