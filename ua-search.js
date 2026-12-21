@@ -218,6 +218,11 @@
   (out.cast||[]).forEach(function(actor){if(!actor.photo&&portraits[personKey(actor.name)])actor.photo=portraits[personKey(actor.name)];});
   return out;
  }
+ function playbackAccessError(status,kind) {
+  if(Number(status)===429||kind==='rate-limit')return 'Сервер обмежив частоту запитів';
+  if(Number(status)===401||Number(status)===403||kind==='access-error')return 'Сервер відмовив у доступі';
+  return '';
+ }
  function nativeCatalog(pageUrl) {
   var direct = tortuga(pageUrl, pageUrl),metadata={};
   return (direct ? Promise.resolve(direct) : get(pageUrl).then(function (html) {
@@ -240,6 +245,8 @@
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
    if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.20] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
+   var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
+   if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw Error(accessError);}
    try{var data=parse(html);diagnostic.parseOutcome='success';debugRecord('response',diagnostic);data.metadata=metadata;return data;}catch(error){diagnostic.parseOutcome='failed';debugRecord('response',diagnostic);error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
   }); }).catch(function(error){error.metadata=metadata;throw error;});
  }
@@ -1861,7 +1868,7 @@ function Page(o) {
  function openEpisodeQuality(serialMode,restart){
   if(!selected)return;
   if(uaBrowserFallback())return openUaOriginal();
-  if(isUASerials(selected)&&/Параметри TortugaCore не знайдено|У player-control не знайдено/.test(detailError))return note('Відтворення недоступне: '+detailError);
+  if(isUASerials(selected)&&/Параметри TortugaCore не знайдено|У player-control не знайдено|Сервер відмовив у доступі|Сервер обмежив частоту запитів/.test(detailError))return note('Відтворення недоступне: '+detailError);
   if(stream&&stream.blocked)return note(stream.blocked);
   if(detailLoading&&!serialMode)return note('Завантаження відео…');
   var item=selected,token=++detailRequest,sn=selectedSeason,en=selectedEpisode;
