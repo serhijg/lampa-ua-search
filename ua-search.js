@@ -146,7 +146,7 @@
     out.genres=value.genre||[];
     out.year=parseInt(value.datePublished||value.dateCreated||'',10)||0;
     out.rating=Number(value.aggregateRating&&value.aggregateRating.ratingValue)||0;
-    out.cast=(Array.isArray(value.actor)?value.actor:[]).map(function(actor){return {name:actor.name||''};});
+    out.cast=(Array.isArray(value.actor)?value.actor:[]).map(function(actor){return {name:actor.name||'',photo:typeof actor.image==='string'?actor.image:(actor.image&&actor.image.url||'')};});
     out.age_rating=value.contentRating||out.age_rating||'';
     return;
    }
@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.5]');
+  a.unshift('[UA Search 1.5.6]');
   console.log.apply(console,a);
  }
 }
@@ -777,6 +777,18 @@ function playStream(it,stream,quality) {
  }
 }
 
+var uaActorPhotos={};
+try{uaActorPhotos=JSON.parse(localStorage.getItem('ua_actor_photos_v1')||'{}')||{};}catch(e){}
+function actorKeys(name){
+ return String(name||'').replace(/([а-яіїєґ])([A-Z])/g,'$1|$2').split('|').map(function(n){return n.trim().toLowerCase().replace(/\s+/g,' ');}).filter(Boolean);
+}
+function rememberActor(name,photo){
+ if(!/^https?:\/\//i.test(photo||''))return;
+ actorKeys(name).forEach(function(k){uaActorPhotos[k]=photo;});
+ var keys=Object.keys(uaActorPhotos);while(keys.length>500)delete uaActorPhotos[keys.shift()];
+ try{localStorage.setItem('ua_actor_photos_v1',JSON.stringify(uaActorPhotos));}catch(e){}
+}
+function actorPhoto(name){var keys=actorKeys(name);for(var i=0;i<keys.length;i++)if(Object.prototype.hasOwnProperty.call(uaActorPhotos,keys[i]))return uaActorPhotos[keys[i]];return '';}
 function castOf(it) {
  var raw = it.cast || it.actors || it.stars || [];
 
@@ -1432,10 +1444,11 @@ function Page(o) {
   }
 
   el.find('.uas133-name').text(titleOf(it));
-  el.find('.uas133-meta').text(metadata(it));
-  el.append(watchBar(watchLatest(it)));
+  el.find('.uas133-meta').text(it.media_type==='person'?'Актор':metadata(it));
+  if(it.media_type!=='person')el.append(watchBar(watchLatest(it)));
 
   el.on('hover:enter',function() {
+   if(it.media_type==='person'){note('Фільмографія поки недоступна');return;}
    openDetails(it);
   });
 
@@ -1476,9 +1489,16 @@ function Page(o) {
    return;
   }
 
+  if(uaDirect)visibleItems=visibleItems.filter(function(it){return it.media_type!=='person';}).concat(visibleItems.filter(function(it){return it.media_type==='person';}));
   var grid=$('<div class="uas133-grid"></div>');
-
+  var split=uaDirect&&visibleItems.some(function(it){return it.media_type==='person';});
+  if(split&&visibleItems[0].media_type!=='person')body.append($('<div class="uas133-heading"></div>').text('Фільми та серіали'));
   visibleItems.forEach(function(it,index) {
+   if(split&&it.media_type==='person'&&(index===0||visibleItems[index-1].media_type!=='person')){
+    if(index)body.append(grid);
+    body.append($('<div class="uas133-heading"></div>').text('Актори'));
+    grid=$('<div class="uas133-grid"></div>');
+   }
    var el=makeCard(it);
 
    el.attr('data-key',itemKey(it));
@@ -1848,7 +1868,8 @@ function Page(o) {
     photo.css({backgroundSize:'cover',backgroundPosition:'center'});
     var placeholder=$('<div></div>').css({display:'flex',height:'100%',alignItems:'center',justifyContent:'center',opacity:0.55}).text(actor.name.split(/\s+/).slice(0,2).map(function(n){return n.charAt(0);}).join(''));
     photo.append(placeholder);
-    if(actor.photo){var src=absolute(actor.photo),img=new Image();img.onload=function(){photo.css('background-image','url("'+src.replace(/"/g,'%22')+'")');placeholder.remove();};img.src=src;}
+    var actorImage=actor.photo||actorPhoto(actor.name);
+    if(actorImage){var src=absolute(actorImage,selected.url),img=new Image();img.onload=function(){photo.css('background-image','url("'+src.replace(/"/g,'%22')+'")');placeholder.remove();};img.src=src;}
     el.append(photo,$('<div></div>').text(actor.name),$('<small></small>').text(actor.character||''));
     row.append(el);
    });
@@ -2122,7 +2143,11 @@ function externalList(cat,page,options){
       poster=absolute(poster,pageUrl);
       if(!/^https?:\/\//i.test(poster))continue;
       seen[url]=true;
-      items.push({title:title,poster:poster,url:url,id:url,external_source:src.name,media_type:cat==='ext_uaserials'?'movie':cat==='ext_uaserials_series'?'tv':''});
+      var path=new URL(url).pathname;
+      var person=host==='uaserials.com'&&(/\/(?:actors?|persons?|people|personality|cast)\//i.test(path)||!!a.closest('[itemtype*="schema.org/Person"],.actor-card,.person-card,.search-actor,.search-person'));
+      var kind=person?'person':/\/(?:series|serials)\//i.test(path)?'tv':/\/films\//i.test(path)?'movie':cat==='ext_uaserials'?'movie':cat==='ext_uaserials_series'?'tv':'';
+      if(person){rememberActor(title,poster);rememberActor(img.getAttribute('alt'),poster);}
+      items.push({title:title,poster:poster,url:url,id:url,external_source:src.name,media_type:kind});
       if(items.length>=80)break;
      }
      items.forEach(cachedTitleInfo);
@@ -2409,7 +2434,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.5',[
+ openMenuGroup('UA Search 1.5.6',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2469,7 +2494,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.5 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.6 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
