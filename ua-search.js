@@ -430,7 +430,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.9]');
+  a.unshift('[UA Search 1.5.10]');
   console.log.apply(console,a);
  }
 }
@@ -1790,9 +1790,20 @@ function Page(o) {
    qualities=parseMaster(text,current.url);renderDetails();
   }).catch(function(){});
  }
- function playSelected(){openEpisodeQuality(false);}
+ function uaBrowserFallback(){return selected&&isUASerials(selected)&&/Параметри TortugaCore не знайдено/.test(detailError);}
+ function openUaOriginal(){
+  if(!uaBrowserFallback())return;
+  try{
+   var url=new URL(selected.url);
+   if(url.protocol!=='https:'||url.hostname!=='uaserials.com'||url.username||url.password)throw Error('Некоректна адреса джерела');
+   var link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.parentNode.removeChild(link);
+   note('Якщо браузер не відкрився, відкрийте UA Serials вручну');
+  }catch(e){note(e.message);}
+ }
+ function playSelected(){if(uaBrowserFallback())return openUaOriginal();openEpisodeQuality(false);}
  function openEpisodeQuality(serialMode,restart){
   if(!selected)return;
+  if(uaBrowserFallback())return openUaOriginal();
   if(stream&&stream.blocked)return note(stream.blocked);
   if(detailLoading&&!serialMode)return note('Завантаження відео…');
   var item=selected,token=++detailRequest,sn=selectedSeason,en=selectedEpisode;
@@ -1953,10 +1964,11 @@ function Page(o) {
   if(!seasons.length){
   var watched=watchGet(selected,0,0);
   detail.append(watchBar(watched));
-  addDetailControl(detailLoading&&stream?'Оновлення відео…':watched&&!watched.done&&watched.pos?'▶ Продовжити з '+watchTime(watched.pos):'▶ Дивитися',playSelected);
-  if(watched)addDetailControl('Дивитися спочатку',function(){openEpisodeQuality(false,true);});
+  addDetailControl(uaBrowserFallback()?'▶ Відкрити на UA Serials':detailLoading&&stream?'Оновлення відео…':watched&&!watched.done&&watched.pos?'▶ Продовжити з '+watchTime(watched.pos):'▶ Дивитися',playSelected);
+  if(watched&&!uaBrowserFallback())addDetailControl('Дивитися спочатку',function(){openEpisodeQuality(false,true);});
   addDetailControl(watched&&watched.done?'Позначити непереглянутим':'✓ Позначити переглянутим',function(){if(watched&&watched.done){var all=watchRead();delete all[watchKey(selected,0,0)];try{localStorage.setItem(watchStoreKey,JSON.stringify(all));}catch(e){}}else watchSave(selected,0,0,watched?watched.pos:0,watched?watched.dur:0,true);renderDetails();});
   }
+  if(seasons.length&&uaBrowserFallback())addDetailControl('▶ Відкрити на UA Serials',openUaOriginal);
   addDetailControl('← До каталогу',closeDetails);
   detail.append($('<div class="uas133-stream-status"></div>').text(detailError?'Помилка: '+detailError:stream&&stream.blocked?stream.blocked:detailLoading?'Завантаження відео…':stream?'Доступних варіантів: '+qualities.length:'Завантаження потоку…'));
   try{scroll.minus(false);Lampa.Layer.update();}catch(e){}
@@ -2466,7 +2478,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.9',[
+ openMenuGroup('UA Search 1.5.10',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2526,7 +2538,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.9 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.10 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
