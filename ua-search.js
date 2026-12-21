@@ -161,6 +161,23 @@
   var imdbValue=imdb?Number(String(imdb.textContent).replace(',','.').trim()):0;
   if(imdbValue>0&&imdbValue<=10)out.rating=imdbValue;
   if(!out.genres||!out.genres.length){out.genres=Array.prototype.map.call(doc.querySelectorAll('[itemprop="genre"],a[href*="/genre/"],a[href*="/genres/"]'),function(n){return n.getAttribute('content')||n.textContent.trim();}).filter(Boolean);}
+  // Match actor portraits already present in the film HTML, without fetching person pages.
+  var portraits=Object.create(null);
+  function personKey(name){return String(name||'').toLowerCase().replace(/\s+/g,' ').trim();}
+  Array.prototype.forEach.call(doc.querySelectorAll('img[alt]'),function(img){
+   var name=personKey(img.getAttribute('alt'));
+   if(!name)return;
+   var attrs=['data-src','data-original','data-lazy-src','src'];
+   for(var j=0;j<attrs.length;j++){
+    var raw=img.getAttribute(attrs[j]);
+    if(!raw)continue;
+    try{
+     var u=new URL(raw,'https://uaserials.com/');
+     if(u.protocol==='https:'&&u.hostname==='uaserials.com'&&/^\/media\/person\//.test(u.pathname)){portraits[name]=u.href;break;}
+    }catch(e){}
+   }
+  });
+  (out.cast||[]).forEach(function(actor){if(!actor.photo&&portraits[personKey(actor.name)])actor.photo=portraits[personKey(actor.name)];});
   return out;
  }
  function nativeCatalog(pageUrl) {
@@ -413,7 +430,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.8]');
+  a.unshift('[UA Search 1.5.9]');
   console.log.apply(console,a);
  }
 }
@@ -2449,7 +2466,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.8',[
+ openMenuGroup('UA Search 1.5.9',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2509,7 +2526,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.8 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.9 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
