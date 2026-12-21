@@ -48,7 +48,7 @@
   if (!episodes.length) throw Error('HLS-посилань у каталозі немає');
   return {episodes: episodes, isSeries: isSeries, st: options.st || ''};
  }
- function get(url) {
+ function get(url, responseInfo) {
   return new Promise(function (resolve, reject) {
    var request = new Lampa.Reguest(), done = false;
    var timer = setTimeout(function () { finish(Error('Таймаут завантаження')); }, 15000);
@@ -59,6 +59,13 @@
    }
    try {
     request.native(url, function (raw) {
+     if(responseInfo){
+      var status=raw&&typeof raw==='object'?Number(raw.status||raw.statusCode):0;
+      responseInfo.status=status>=100&&status<=599?status:'unknown';
+      var headers=raw&&typeof raw==='object'&&raw.headers;
+      var ct=headers&&typeof headers==='object'&&(headers['content-type']||headers['Content-Type']);
+      responseInfo.contentType=typeof ct==='string'&&/^[a-z]+\/[a-z0-9.+-]+(?:\s*;|$)/i.test(ct)?ct.split(';')[0]:'unknown';
+     }
      var text = typeof raw === 'string' ? raw : raw && raw.data;
      if (typeof text !== 'string') return finish(Error('Сервер повернув не текст'));
      finish(null, text);
@@ -129,7 +136,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.16] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.17] Locate diagnostic',JSON.stringify(diagnostic));
      throw Error('У player-control не знайдено основний плеєр Tortuga [HTML: '+diagnostic.htmlLength+'; controls: '+diagnostic.controls+'; frames: '+diagnostic.frames+'; src: '+diagnostic.framesWithSource+'; tabs: '+diagnostic.tabs+'; candidates: 0]');
     }
     return tortuga(candidates[0].url, base);
@@ -190,17 +197,20 @@
   var direct = tortuga(pageUrl, pageUrl),metadata={};
   return (direct ? Promise.resolve(direct) : get(pageUrl).then(function (html) {
    metadata=metadataFrom(html);return locate(html, pageUrl);
-  })).then(function (url) { return get(url).then(function(html){
+  })).then(function (url) { var responseInfo={};return get(url,responseInfo).then(function(html){
    var raw=typeof html==='string'?html:'', path='unknown', scripts=0, inline=0, titlePresent=false;
    try{var u=new URL(url);if(/^\/(vod|usp|embed)\/\d+\/?$/.test(u.pathname))path=u.pathname;}catch(e){}
    try{var doc=new DOMParser().parseFromString(raw,'text/html');var nodes=doc.querySelectorAll('script');scripts=nodes.length;for(var i=0;i<nodes.length;i++)if(!nodes[i].hasAttribute('src'))inline++;titlePresent=!!doc.title;}catch(e){}
    var diagnostic={path:path,length:raw.length,responseType:typeof html,titlePresent:titlePresent,scripts:scripts,inlineScripts:inline,core:raw.indexOf('TortugaCore')>=0,constructor:raw.indexOf('new TortugaCore(')>=0,possibleBlock:/access denied|too many requests|network ban|captcha|доступ заборонено/i.test(raw)};
    if(raw.length<512&&!diagnostic.constructor){
-    var short=raw.trim();
+    var short=raw.trim(), plain=short;
+    try{plain=new DOMParser().parseFromString(short,'text/html').body.textContent.trim();}catch(e){}
+    diagnostic.messageKind=/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.16] Tortuga diagnostic',JSON.stringify(diagnostic));
-   try{var data=parse(html);data.metadata=metadata;return data;}catch(error){error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+']';throw error;}
+   diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.17] Tortuga diagnostic',JSON.stringify(diagnostic));
+   try{var data=parse(html);data.metadata=metadata;return data;}catch(error){error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
   }); }).catch(function(error){error.metadata=metadata;throw error;});
  }
  function open(item, onBack) {
@@ -447,7 +457,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.16]');
+  a.unshift('[UA Search 1.5.17]');
   console.log.apply(console,a);
  }
 }
@@ -2549,7 +2559,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.16',[
+ openMenuGroup('UA Search 1.5.17',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2609,7 +2619,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.16 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.17 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
