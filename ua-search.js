@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.18',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.19',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -58,21 +58,27 @@
  }
  function get(url, responseInfo) {
   return new Promise(function (resolve, reject) {
+   var started=Date.now(), info=responseInfo||{};
    var request = new Lampa.Reguest(), done = false;
    var timer = setTimeout(function () { finish(Error('Таймаут завантаження')); }, 15000);
    function finish(error, data) {
     if (done) return;
     done = true; clearTimeout(timer);
+    info.elapsedMs=Date.now()-started;
+    var host='unknown';try{var h=new URL(url).hostname;if(/^(?:www\.)?(?:uaserials\.com|tortuga\.tw)$/.test(h))host=h;}catch(e){}
+    debugRecord('http',{host:host,outcome:error?'failed':'received',elapsedMs:info.elapsedMs,rawType:info.rawType||'unknown',dataType:info.dataType||'unknown',status:info.status||'unknown',contentType:info.contentType||'unknown',length:typeof data==='string'?data.length:0});
     if (error) reject(error); else resolve(data);
    }
    try {
     request.native(url, function (raw) {
-     if(responseInfo){
+     if(info){
+      info.rawType=raw===null?'null':typeof raw;
+      info.dataType=raw&&typeof raw==='object'?typeof raw.data:'n/a';
       var status=raw&&typeof raw==='object'?Number(raw.status||raw.statusCode):0;
-      responseInfo.status=status>=100&&status<=599?status:'unknown';
+      info.status=status>=100&&status<=599?status:'unknown';
       var headers=raw&&typeof raw==='object'&&raw.headers;
       var ct=headers&&typeof headers==='object'&&(headers['content-type']||headers['Content-Type']);
-      responseInfo.contentType=typeof ct==='string'&&/^[a-z]+\/[a-z0-9.+-]+(?:\s*;|$)/i.test(ct)?ct.split(';')[0]:'unknown';
+      info.contentType=typeof ct==='string'&&/^[a-z]+\/[a-z0-9.+-]+(?:\s*;|$)/i.test(ct)?ct.split(';')[0]:'unknown';
      }
      var text = typeof raw === 'string' ? raw : raw && raw.data;
      if (typeof text !== 'string') return finish(Error('Сервер повернув не текст'));
@@ -144,7 +150,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.18] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.19] Locate diagnostic',JSON.stringify(diagnostic));
      debugRecord('locate',diagnostic);
      throw Error('У player-control не знайдено основний плеєр Tortuga [HTML: '+diagnostic.htmlLength+'; controls: '+diagnostic.controls+'; frames: '+diagnostic.frames+'; src: '+diagnostic.framesWithSource+'; tabs: '+diagnostic.tabs+'; candidates: 0]');
     }
@@ -214,14 +220,17 @@
    if(raw.length<512&&!diagnostic.constructor){
     var short=raw.trim(), plain=short;
     try{plain=new DOMParser().parseFromString(short,'text/html').body.textContent.trim();}catch(e){}
-    diagnostic.safeMessage=/^(?:access denied|forbidden|unauthorized|not allowed|permission denied|not found|invalid token|token expired|expired|too many requests|service unavailable|error)[.!]?$/i.test(plain)?plain:'[hidden]';
+    // Keep only recognized error vocabulary; never persist arbitrary server text.
+    var words=plain.match(/[A-Za-z]+|[0-9]+|[А-Яа-яІіЇїЄєҐґ]+|[^\s]/g)||[];
+    var allowed=/^(?:access|denied|forbidden|unauthorized|unauthorised|not|allowed|permission|invalid|token|expired|error|failed|unavailable|service|too|many|requests|rate|limit|found|request|bad|blocked|domain|origin|referrer|referer|missing|required|wrong|host|http|status|code|доступ|заборонено|помилка|403|401|404|429|400|500|503|[.!:,-])$/i;
+    diagnostic.safeMessage=words.slice(0,40).map(function(w){return allowed.test(w)?w:'[redacted]';}).join(' ')||'[empty]';
     diagnostic.messageKind=/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.18] Tortuga diagnostic',JSON.stringify(diagnostic));
-   debugRecord('response',diagnostic);
-   try{var data=parse(html);data.metadata=metadata;return data;}catch(error){error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.19] Tortuga diagnostic',JSON.stringify(diagnostic));
+   diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
+   try{var data=parse(html);diagnostic.parseOutcome='success';debugRecord('response',diagnostic);data.metadata=metadata;return data;}catch(error){diagnostic.parseOutcome='failed';debugRecord('response',diagnostic);error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
   }); }).catch(function(error){error.metadata=metadata;throw error;});
  }
  function open(item, onBack) {
@@ -468,7 +477,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.18]');
+  a.unshift('[UA Search 1.5.19]');
   console.log.apply(console,a);
  }
 }
@@ -2584,7 +2593,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.18',[
+ openMenuGroup('UA Search 1.5.19',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2646,7 +2655,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.18 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.19 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
