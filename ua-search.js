@@ -1,5 +1,13 @@
 (function (root) {
  'use strict';
+ function debugRecord(stage,d){
+  try{
+   var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
+   if(!Array.isArray(rows))rows=[];
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.18',data:d});
+   root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
+  }catch(e){}
+ }
  function decode(value) {
   if (typeof value !== 'string' || value.slice(-2) !== '==') return value;
   var bytes = atob(value.slice(0, -2)), out = '';
@@ -136,7 +144,8 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.17] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.18] Locate diagnostic',JSON.stringify(diagnostic));
+     debugRecord('locate',diagnostic);
      throw Error('У player-control не знайдено основний плеєр Tortuga [HTML: '+diagnostic.htmlLength+'; controls: '+diagnostic.controls+'; frames: '+diagnostic.frames+'; src: '+diagnostic.framesWithSource+'; tabs: '+diagnostic.tabs+'; candidates: 0]');
     }
     return tortuga(candidates[0].url, base);
@@ -205,11 +214,13 @@
    if(raw.length<512&&!diagnostic.constructor){
     var short=raw.trim(), plain=short;
     try{plain=new DOMParser().parseFromString(short,'text/html').body.textContent.trim();}catch(e){}
+    diagnostic.safeMessage=/^(?:access denied|forbidden|unauthorized|not allowed|permission denied|not found|invalid token|token expired|expired|too many requests|service unavailable|error)[.!]?$/i.test(plain)?plain:'[hidden]';
     diagnostic.messageKind=/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.17] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.18] Tortuga diagnostic',JSON.stringify(diagnostic));
+   debugRecord('response',diagnostic);
    try{var data=parse(html);data.metadata=metadata;return data;}catch(error){error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
   }); }).catch(function(error){error.metadata=metadata;throw error;});
  }
@@ -457,7 +468,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.17]');
+  a.unshift('[UA Search 1.5.18]');
   console.log.apply(console,a);
  }
 }
@@ -2558,21 +2569,37 @@ function externalStreams(pageUrl){
  });
 }
 
+function debugMenu(){
+ var rows=[];try{rows=JSON.parse(localStorage.getItem('uas_debug_v1')||'[]');}catch(e){}
+ if(!Array.isArray(rows))rows=[];
+ var items=rows.slice(0,20).map(function(r,i){return {title:(r.time||'').slice(11,19)+' · '+r.stage+' · '+(r.data.path||'')+' · '+(r.data.messageKind||r.data.length||r.data.htmlLength||''),value:String(i)};});
+ items.push({title:'Очистити журнал',value:'clear'});
+ Lampa.Select.show({title:'UA Search · Debug (локально)',items:items,onBack:function(){setTimeout(menu,80);},onSelect:function(item){
+  Lampa.Select.hide();
+  if(item.value==='clear'){try{localStorage.removeItem('uas_debug_v1');}catch(e){}return setTimeout(debugMenu,100);}
+  var r=rows[Number(item.value)];if(!r)return;
+  var fields=Object.keys(r.data||{}).map(function(k){return {title:k+': '+String(r.data[k]),value:k};});
+  fields.unshift({title:'Версія: '+r.version+' · '+r.time,value:'info'});
+  setTimeout(function(){Lampa.Select.show({title:'Debug · '+r.stage,items:fields,onBack:function(){setTimeout(debugMenu,80);},onSelect:function(){Lampa.Select.hide();setTimeout(debugMenu,80);}});},100);
+ }});
+}
 function menu(){
- openMenuGroup('UA Search 1.5.17',[
+ openMenuGroup('UA Search 1.5.18',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
   {title:'UA Kino',value:'group_uakino'},
   {title:'UA Serials',value:'group_uaserials'},
   
-  {title:'UAFLIX',value:'ext_uafix'}
+  {title:'UAFLIX',value:'ext_uafix'},
+  {title:'Debug · Діагностика',value:'debug_local'}
  ],false);
 }
 function openMenuGroup(title,choices,sub){
  Lampa.Select.show({title:title,items:choices,onBack:function(){setTimeout(sub?menu:focusMenu,80);},onSelect:function(item){
   try{Lampa.Select.hide();}catch(e){}
   var value=item.value;
+  if(value==='debug_local')return setTimeout(debugMenu,100);
   if(value.indexOf('watch_')===0)return show('',value,item.title);
   if(value==='group_uakino')return setTimeout(function(){openMenuGroup('UA Kino',[{title:'⌕ Пошук',value:'search'}].concat(CATS.map(function(c){return {title:c[1],value:c[0]};})),true);},100);
   if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[{title:'⌕ Пошук',value:'find_ext_uaserials'},{title:'Фільми',value:'ext_uaserials'},{title:'Серіали',value:'ext_uaserials_series'}],true);},100);
@@ -2619,7 +2646,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.17 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.18 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
