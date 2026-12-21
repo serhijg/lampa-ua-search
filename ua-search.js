@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.23',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.24',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -150,7 +150,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.23] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.24] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -168,7 +168,15 @@
      debugRecord('locate',diagnostic);
      var audioCount=0;
      for(var n=1;n<=8;n++)audioCount+=diagnostic['tab'+n+'AudioCount']||0;
-     if(audioCount)throw Error('У player-control не знайдено основний плеєр Tortuga: виявлено озвучень '+audioCount+'; відтворення не підключено');
+     if(audioCount){
+      var audioError=Error('У player-control не знайдено основний плеєр Tortuga: виявлено озвучень '+audioCount+'; відтворення не підключено');
+      audioError.audioNames=[];
+      tabs.forEach(function(tab){
+       if(!tab||tab.seasons||/трейлер|trailer|тизер|teaser|промо|promo/i.test(tab.tabName||'')||!Array.isArray(tab.episodes))return;
+       tab.episodes.forEach(function(ep){if(ep&&typeof ep.title==='string'&&ep.title.trim()){var name=ep.title.trim().slice(0,100);if(audioError.audioNames.indexOf(name)<0)audioError.audioNames.push(name);}});
+      });
+      throw audioError;
+     }
      throw Error('У player-control не знайдено основний плеєр Tortuga [HTML: '+diagnostic.htmlLength+'; controls: '+diagnostic.controls+'; frames: '+diagnostic.frames+'; src: '+diagnostic.framesWithSource+'; tabs: '+diagnostic.tabs+'; candidates: 0]');
     }
     return tortuga(candidates[0].url, base);
@@ -250,7 +258,7 @@
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.23] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.24] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw Error(accessError);}
@@ -501,7 +509,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.23]');
+  a.unshift('[UA Search 1.5.24]');
   console.log.apply(console,a);
  }
 }
@@ -2022,6 +2030,12 @@ function Page(o) {
     detail.append(track);
    });
   }
+  if(isUASerials(selected)&&!uaCatalog&&Array.isArray(selected.uaAudioNames)&&selected.uaAudioNames.length){
+   if(selected.uaAudioNames.indexOf(selectedVoice)<0)selectedVoice=selected.uaAudioNames[0];
+   addDetailControl('Озвучення: '+selectedVoice,function(){
+    selectOptions('Озвучення (відтворення недоступне)',selected.uaAudioNames.map(function(name){return {title:name,value:name,selected:name===selectedVoice};}),function(name){selectedVoice=name;renderDetails();});
+   });
+  }
   if(isUASerials(selected)&&uaCatalog){
    var entry=uaCatalog.episodes.filter(function(e){return Number(e.season)===selectedSeason&&Number(e.number)===selectedEpisode;})[0];
    if(entry&&entry.voices.length>1)addDetailControl('Озвучення: '+(selectedVoice||'Обрати'),function(){
@@ -2111,7 +2125,7 @@ function Page(o) {
    }).catch(function(error){
     if(destroyed||token!==detailRequest||view!=='detail'||selected!==it)return;
     var metadata=error.metadata||{};['overview','year','rating','cast','age_rating'].forEach(function(key){if(metadata[key]&&(key!=='cast'||metadata[key].length))it[key]=metadata[key];});
-    detailLoading=false;detailError=error.message;renderDetails();enrichUaCast(it,token);
+    it.uaAudioNames=Array.isArray(error.audioNames)?error.audioNames.slice(0,30):[];detailLoading=false;detailError=error.message;renderDetails();enrichUaCast(it,token);
    });
    return;
   }
@@ -2624,7 +2638,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.23',[
+ openMenuGroup('UA Search 1.5.24',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2686,7 +2700,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.23 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.24 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
