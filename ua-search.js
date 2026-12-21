@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.4]');
+  a.unshift('[UA Search 1.5.5]');
   console.log.apply(console,a);
  }
 }
@@ -2409,8 +2409,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.4',[
-  {title:'⌕ Пошук',value:'search_sources'},
+ openMenuGroup('UA Search 1.5.5',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2426,7 +2425,7 @@ function openMenuGroup(title,choices,sub){
   var value=item.value;
   if(value.indexOf('watch_')===0)return show('',value,item.title);
   if(value==='group_uakino')return setTimeout(function(){openMenuGroup('UA Kino',[{title:'⌕ Пошук',value:'search'}].concat(CATS.map(function(c){return {title:c[1],value:c[0]};})),true);},100);
-  if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[{title:'Фільми',value:'ext_uaserials'},{title:'Серіали',value:'ext_uaserials_series'}],true);},100);
+  if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[{title:'⌕ Пошук',value:'find_ext_uaserials'},{title:'Фільми',value:'ext_uaserials'},{title:'Серіали',value:'ext_uaserials_series'}],true);},100);
   if(value==='search_sources')return setTimeout(function(){openMenuGroup('Пошук · джерело',[{title:'UA Serials · Фільми',value:'find_ext_uaserials'},{title:'UA Serials · Серіали',value:'find_ext_uaserials_series'},{title:'UAFLIX',value:'find_ext_uafix'},{title:'UA Kino',value:'find_new'}],true);},100);
   if(value.indexOf('find_')===0)return setTimeout(function(){search(value.slice(5));},180);
   if(value==='search')return setTimeout(search,180);
@@ -2470,7 +2469,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.4 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.5 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
