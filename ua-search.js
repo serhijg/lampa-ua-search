@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.3]');
+  a.unshift('[UA Search 1.5.4]');
   console.log.apply(console,a);
  }
 }
@@ -1137,6 +1137,7 @@ function Page(o) {
  var uaDirect=/^ext_uaserials(?:_series)?$/.test(category)&&!!query;
  var uaMovieFilters=category==='ext_uaserials'&&!query;
  var appliedUrl=uaDirect?'https://uaserials.com/search/'+enc(query.trim())+'/':'';
+ var nextAppliedUrl=appliedUrl,visitedApplied={};
  var genreMap={drama:29,comedy:30,romance:31,sciencefiction:32,fantasy:33,horror:34,thriller:35,mystery:36,crime:37,action:38,western:39,family:40,adventure:41,history:42,war:43,music:44,musical:45,biography:46,documentary:47,sport:48,short:53};
 
  var settings={
@@ -1470,7 +1471,7 @@ function Page(o) {
      )
    );
 
-   if(hasMore&&!loading){var more=$('<div class="uas133-filter selector"></div>').text('Завантажити наступну сторінку');more.on('hover:enter',loadNext);body.append(more);tiles.push(more[0]);try{Lampa.Layer.update();}catch(e){}}
+   if(hasMore&&!loading){var more=$('<div class="uas133-filter selector"></div>').text('Завантажити ще');more.on('hover:enter',loadNext);body.append(more);tiles.push(more[0]);try{Lampa.Layer.update();}catch(e){}}
    updateStatus(loading?'Завантаження…':hasMore?'Продовження вручну':'');
    return;
   }
@@ -1489,7 +1490,7 @@ function Page(o) {
   });
 
   body.append(grid);
-  if(category.indexOf('ext_')===0&&hasMore&&!loading){var more=$('<div class="uas133-filter selector"></div>').text('Завантажити наступну сторінку');more.on('hover:enter',loadNext);body.append(more);tiles.push(more[0]);}
+  if(category.indexOf('ext_')===0&&hasMore&&!loading){var more=$('<div class="uas133-filter selector"></div>').text('Завантажити ще');more.on('hover:enter',loadNext);body.append(more);tiles.push(more[0]);}
 
   cursor=Math.max(
    0,Math.min(cursor,tiles.length-1)
@@ -1528,7 +1529,8 @@ function Page(o) {
  function loadNext() {
   if(destroyed || loading || !hasMore) return;
 
-  if(page>=MAX_PAGES) {
+  if(appliedUrl&&!nextAppliedUrl){hasMore=false;return;}
+  if(!appliedUrl&&page>=MAX_PAGES) {
    hasMore=false;
    updateStatus('Ліміт сторінок');
    return;
@@ -1541,7 +1543,8 @@ function Page(o) {
 
   updateStatus('Завантаження…');
 
-  list(category,next,{url:appliedUrl}).then(function(items) {
+  var requestedUrl=nextAppliedUrl;
+  list(category,next,{url:requestedUrl,root:appliedUrl}).then(function(items) {
    if(destroyed || token!==requestId) return;
 
    var added=0;
@@ -1558,7 +1561,7 @@ function Page(o) {
 
    page=next;
    loading=false;
-   if(appliedUrl)hasMore=false;
+   if(appliedUrl){visitedApplied[requestedUrl]=true;nextAppliedUrl=items.nextUrl||'';hasMore=!!nextAppliedUrl&&!visitedApplied[nextAppliedUrl]&&added>0;}
 
    if(!items.length)
     hasMore=false;
@@ -1620,7 +1623,7 @@ function Page(o) {
    var y=settings.year,range=y==='2020+'?'2020;2026':y==='2010-2019'?'2010;2019':y==='before2010'?'1920;2009':/^\d{4}$/.test(y)?y+';'+y:'1920;2026';
    var url='https://uaserials.com/films/f/year='+range+'/imdb='+Number(settings.rating||0)+';10';
    if(genreMap[settings.genre])url+='/cat='+genreMap[settings.genre];
-   appliedUrl=url;page=0;allItems=[];seen={};hasMore=true;emptyPages=0;loadNext();return;
+   appliedUrl=url;nextAppliedUrl=url;visitedApplied={};page=0;allItems=[];seen={};hasMore=true;emptyPages=0;loadNext();return;
   }
   if(type==='reset') {
    settings={
@@ -2069,15 +2072,23 @@ function pumpTitleInfo(){
 }
 var externalLastRequest=0,externalBusy=false,externalStopped={};
 var uaListCache={};
+function uaNextLink(doc,current,root){
+ var base=new URL(root),now=new URL(current),links=doc.querySelectorAll('a[rel~="next"], .pagination a[href], .navigation a[href], .pages a[href], a.next[href]');
+ function pageNum(u){var m=u.pathname.match(/\/page\/(\d+)\/?$/);return m?Number(m[1]):1;}
+ function stem(u){return u.pathname.replace(/\/page\/\d+\/?$/,'').replace(/\/$/,'');}
+ for(var i=0;i<links.length;i++){try{var a=links[i],u=new URL(a.getAttribute('href'),current);if(u.origin!==base.origin||u.username||u.password||u.search!==base.search||stem(u)!==stem(base)||pageNum(u)!==pageNum(now)+1)continue;u.hash='';return u.href;}catch(e){}}
+ return '';
+}
+function uaCopyList(items){var copy=items.slice();copy.nextUrl=items.nextUrl||'';return copy;}
 function externalList(cat,page,options){
  var src=EXTERNAL_SOURCES[cat.slice(4)];
  if(!src)return Promise.resolve([]);
  var host=new URL(src.url).hostname;
  var pageUrl=page===1?src.url:src.url+'page/'+page+'/';
- if(options&&host==='uaserials.com'&&options.url){if(page>1)return Promise.resolve([]);pageUrl=options.url;}
+ if(options&&host==='uaserials.com'&&options.url){pageUrl=options.url;}
 
  if(externalStopped[host])return Promise.reject(Error('Джерело призупинено після помилки або блокування. Не повторюйте запити.'));
- if(uaListCache[pageUrl]&&Date.now()-uaListCache[pageUrl].at<300000)return Promise.resolve(uaListCache[pageUrl].items.slice());
+ if(uaListCache[pageUrl]&&Date.now()-uaListCache[pageUrl].at<300000)return Promise.resolve(uaCopyList(uaListCache[pageUrl].items));
  if(externalBusy||Date.now()-externalLastRequest<5000)return Promise.reject(Error('Зачекайте щонайменше 5 секунд перед наступною сторінкою'));
  externalBusy=true;externalLastRequest=Date.now();
  return new Promise(function(resolve,reject){
@@ -2085,7 +2096,7 @@ function externalList(cat,page,options){
   var timer=setTimeout(function(){finish(Error('Таймаут джерела'));},16000);
   function finish(err,items){
    if(done)return;done=true;clearTimeout(timer);externalBusy=false;
-   if(err){externalStopped[host]=true;reject(err);}else {if(Object.keys(uaListCache).length>=40)uaListCache={};uaListCache[pageUrl]={at:Date.now(),items:items.slice()};resolve(items);}
+   if(err){externalStopped[host]=true;reject(err);}else {if(Object.keys(uaListCache).length>=40)uaListCache={};uaListCache[pageUrl]={at:Date.now(),items:uaCopyList(items)};resolve(items);}
   }
   try{
    var req=new Lampa.Reguest();
@@ -2115,6 +2126,7 @@ function externalList(cat,page,options){
       if(items.length>=80)break;
      }
      items.forEach(cachedTitleInfo);
+     if(options&&options.url&&host==='uaserials.com')items.nextUrl=uaNextLink(doc,pageUrl,options.root||pageUrl);
      finish(null,items);
     }catch(e){finish(e);}
    },function(e){finish(Error('HTTP: '+String(e&&e.message||e&&e.status||'помилка')));},false,{dataType:'text'});
@@ -2397,7 +2409,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.3',[
+ openMenuGroup('UA Search 1.5.4',[
   {title:'⌕ Пошук',value:'search_sources'},
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
@@ -2458,7 +2470,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.3 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.4 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
