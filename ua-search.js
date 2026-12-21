@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.6]');
+  a.unshift('[UA Search 1.5.7]');
   console.log.apply(console,a);
  }
 }
@@ -1444,6 +1444,7 @@ function Page(o) {
   }
 
   el.find('.uas133-name').text(titleOf(it));
+  if(it.original_title&&it.original_title!==titleOf(it))el.find('.uas133-name').after($('<div class="uas133-meta"></div>').css({overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}).text(it.original_title));
   el.find('.uas133-meta').text(it.media_type==='person'?'Актор':metadata(it));
   if(it.media_type!=='person')el.append(watchBar(watchLatest(it)));
 
@@ -2101,6 +2102,17 @@ function uaNextLink(doc,current,root){
  return '';
 }
 function uaCopyList(items){var copy=items.slice();copy.nextUrl=items.nextUrl||'';return copy;}
+function uaCardFields(raw,person){
+ var title=String(raw||'').replace(/\s+/g,' ').trim(),year=0,rating=0,original='';
+ if(!person){
+  var m=title.match(/^(10(?:\.0)?|[0-9]\.[0-9])\s*((?:19|20)\d{2})(?=\s*[^\d])/);
+  if(m){rating=Number(m[1]);year=Number(m[2]);title=title.slice(m[0].length).trim();}
+ }
+ // Split only at a glued Cyrillic-to-Latin boundary, not normal mixed-language titles.
+ var split=title.match(/^(.+?[А-Яа-яІіЇїЄєҐґ])([A-Z][a-zA-Z].*)$/);
+ if(split){title=split[1].trim();original=split[2].trim();}
+ return {title:title,original:original,year:year,rating:rating};
+}
 function externalList(cat,page,options){
  var src=EXTERNAL_SOURCES[cat.slice(4)];
  if(!src)return Promise.resolve([]);
@@ -2146,8 +2158,9 @@ function externalList(cat,page,options){
       var path=new URL(url).pathname;
       var person=host==='uaserials.com'&&(/\/(?:actors?|persons?|people|personality|cast)\//i.test(path)||!!a.closest('[itemtype*="schema.org/Person"],.actor-card,.person-card,.search-actor,.search-person'));
       var kind=person?'person':/\/(?:series|serials)\//i.test(path)?'tv':/\/films\//i.test(path)?'movie':cat==='ext_uaserials'?'movie':cat==='ext_uaserials_series'?'tv':'';
-      if(person){rememberActor(title,poster);rememberActor(img.getAttribute('alt'),poster);}
-      items.push({title:title,poster:poster,url:url,id:url,external_source:src.name,media_type:kind});
+      var fields=host==='uaserials.com'?uaCardFields(title,person):{title:title};
+      if(person){rememberActor(fields.title,poster);rememberActor(fields.original,poster);rememberActor(img.getAttribute('alt'),poster);}
+      items.push({title:fields.title,original_title:fields.original||'',year:fields.year||0,rating:fields.rating||0,poster:poster,url:url,id:url,external_source:src.name,media_type:kind});
       if(items.length>=80)break;
      }
      items.forEach(cachedTitleInfo);
@@ -2434,7 +2447,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.6',[
+ openMenuGroup('UA Search 1.5.7',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2494,7 +2507,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.6 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.7 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
