@@ -69,7 +69,7 @@
  function tortuga(url, base) {
   try {
    var u = new URL(url, base);
-   return u.protocol === 'https:' && /^(?:www\.)?tortuga\.tw$/i.test(u.hostname) && /^\/(?:embed|vod)\/\d+\/?$/.test(u.pathname) ? u.href : '';
+   return u.protocol === 'https:' && /^(?:www\.)?tortuga\.tw$/i.test(u.hostname) && /^\/(?:embed|vod|usp)\/\d+\/?$/.test(u.pathname) ? u.href : '';
   } catch (e) { return ''; }
  }
  var cryptoPromise;
@@ -132,7 +132,7 @@
   var frames = doc.querySelectorAll('iframe[src],iframe[data-src]');
   for (var i = 0; i < frames.length; i++) {
    var url = tortuga(frames[i].getAttribute('src') || frames[i].getAttribute('data-src'), base);
-   if (url && /\/embed\//.test(url)) return Promise.resolve(url);
+   if (url && (/\/embed\//.test(url) || (frames[i].classList.contains('uas-player') && /\/usp\//.test(url)))) return Promise.resolve(url);
   }
   throw Error('Основний плеєр Tortuga не знайдено. Метадані embedUrl можуть містити трейлер');
  }
@@ -167,7 +167,7 @@
   var direct = tortuga(pageUrl, pageUrl),metadata={};
   return (direct ? Promise.resolve(direct) : get(pageUrl).then(function (html) {
    metadata=metadataFrom(html);return locate(html, pageUrl);
-  })).then(function (url) { return get(url); }).then(function(html){var data=parse(html);data.metadata=metadata;return data;});
+  })).then(function (url) { return get(url); }).then(function(html){var data=parse(html);data.metadata=metadata;return data;}).catch(function(error){error.metadata=metadata;throw error;});
  }
  function open(item, onBack) {
   var closed = false;
@@ -413,7 +413,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.7]');
+  a.unshift('[UA Search 1.5.8]');
   console.log.apply(console,a);
  }
 }
@@ -1947,6 +1947,7 @@ function Page(o) {
  }
  function openDetails(it){
   detailModalOpen=false;uaCatalog=null;detailLoading=false;detailError='';externalCandidates=[];
+  if(isUASerials(it)){var fields=uaCardFields(it.title||it.name,false);if(fields.title)it.title=fields.title;if(fields.original&&!it.original_title)it.original_title=fields.original;if(fields.year&&!it.year)it.year=fields.year;if(fields.rating&&!it.rating)it.rating=fields.rating;}
   selected=it;stream=null;qualities=[];selectedQuality=null;selectedSeason=0;selectedEpisode=0;selectedVoice='';episodeRowCursor=0;episodeColCursor=0;detailCursor=0;
   view='detail';zone='detail';filterBar.hide();statusBar.hide();body.hide();detail.show();
   try{scroll.reset();}catch(e){}
@@ -1963,6 +1964,7 @@ function Page(o) {
     uaCatalog=data;var metadata=data.metadata||{};['overview','year','rating','cast','age_rating'].forEach(function(key){if(metadata[key]&&(key!=='cast'||metadata[key].length))it[key]=metadata[key];});detailLoading=false;setUaStream();renderDetails();return readQualities(it,token);
    }).catch(function(error){
     if(destroyed||token!==detailRequest||view!=='detail'||selected!==it)return;
+    var metadata=error.metadata||{};['overview','year','rating','cast','age_rating'].forEach(function(key){if(metadata[key]&&(key!=='cast'||metadata[key].length))it[key]=metadata[key];});
     detailLoading=false;detailError=error.message;renderDetails();
    });
    return;
@@ -2447,7 +2449,7 @@ function externalStreams(pageUrl){
 }
 
 function menu(){
- openMenuGroup('UA Search 1.5.7',[
+ openMenuGroup('UA Search 1.5.8',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2507,7 +2509,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.7 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.8 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
