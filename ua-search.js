@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.24',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.25',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -147,10 +147,20 @@
      return Number(b.tabName === defaultTab) - Number(a.tabName === defaultTab);
     });
     if (!candidates.length) {
+     var audioTab=tabs.filter(function(tab){return tab&&tab.tabName===defaultTab&&!tab.seasons&&Array.isArray(tab.episodes)&&!/трейлер|trailer|тизер|teaser|промо|promo/i.test(tab.tabName||'');})[0];
+     if(audioTab){
+      var tracks=[];
+      audioTab.episodes.forEach(function(ep){
+       if(!ep||typeof ep.title!=='string'||!ep.title.trim())return;
+       var address=tortuga(ep.url,base),name=ep.title.trim();
+       if(address&&!tracks.some(function(v){return v.name===name;}))tracks.push({name:name,page:address});
+      });
+      if(tracks.length)return {deferredAudio:true,isSeries:false,episodes:[{id:1,season:1,number:1,voices:tracks}]};
+     }
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.24] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.25] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -242,7 +252,7 @@
   var direct = tortuga(pageUrl, pageUrl),metadata={};
   return (direct ? Promise.resolve(direct) : get(pageUrl).then(function (html) {
    metadata=metadataFrom(html);return locate(html, pageUrl);
-  })).then(function (url) { var responseInfo={};return get(url,responseInfo).then(function(html){
+  })).then(function (url) { if(url&&url.deferredAudio){url.metadata=metadata;return url;} var responseInfo={};return get(url,responseInfo).then(function(html){
    var raw=typeof html==='string'?html:'', path='unknown', scripts=0, inline=0, titlePresent=false;
    try{var u=new URL(url);if(/^\/(vod|usp|embed)\/\d+\/?$/.test(u.pathname))path=u.pathname;}catch(e){}
    try{var doc=new DOMParser().parseFromString(raw,'text/html');var nodes=doc.querySelectorAll('script');scripts=nodes.length;for(var i=0;i<nodes.length;i++)if(!nodes[i].hasAttribute('src'))inline++;titlePresent=!!doc.title;}catch(e){}
@@ -258,7 +268,7 @@
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.24] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.25] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw Error(accessError);}
@@ -466,13 +476,15 @@
   if (!track) throw Error('Озвучення більше не доступне');
   return {url: track.url || track.embed || track.page, page:track.page, embed:track.embed, fallbacks:track.fallbacks?track.fallbacks.slice():[], blocked:track.blocked, data: {subs: track.subtitles}, voice: track.name, episode: entry};
  }
- function resolve(item, season, episode, voice) {
-  return catalog(item.url).then(function (data) {
+ function resolve(item, season, episode, voice, loaded) {
+  return (loaded&&loaded.deferredAudio?Promise.resolve(loaded):catalog(item.url)).then(function (data) {
    if (!serial(item, data)) {
     season = data.episodes[0].season;
     episode = data.episodes[0].number;
    }
-   return resolveEmbed(choose(data, season, episode, voice));
+   var chosen=choose(data, season, episode, voice);
+   if(data.deferredAudio)return nativeCatalog(chosen.page).then(function(fresh){if(fresh.deferredAudio||!fresh.episodes.length)throw Error('Відеопотік не отримано');var ep=fresh.episodes[0];return resolveEmbed(choose(fresh,ep.season,ep.number,'')).then(function(result){result.voice=chosen.voice;return result;});});
+   return resolveEmbed(chosen);
   });
  }
  root.UASerialsTortuga = {decode: decode, parse: parse, catalog: catalog, open: open, serial: serial, choose: choose, resolve: resolve, info:function(url){return get(url).then(metadataFrom);}, embedCatalog:embedCatalog, ashdiData:ashdiData, uacdnCatalog:uacdnCatalog};
@@ -509,7 +521,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.24]');
+  a.unshift('[UA Search 1.5.25]');
   console.log.apply(console,a);
  }
 }
@@ -1895,7 +1907,7 @@ function Page(o) {
    if(episodeRows[focusRow]&&episodeRows[focusRow][focusCol]!==undefined)detailCursor=episodeRows[focusRow][focusCol];
    if(active()){Lampa.Controller.toggle('content');restoreFocus();}
   }
-  var resolver=isUASerials(item)?window.UASerialsTortuga.resolve(item,sn,en,selectedVoice):item.external_source?Promise.resolve(stream):resolveStream(item,sn,en,selectedVoice);
+  var resolver=isUASerials(item)?window.UASerialsTortuga.resolve(item,sn,en,selectedVoice,uaCatalog):item.external_source?Promise.resolve(stream):resolveStream(item,sn,en,selectedVoice);
   resolver.then(function(fresh){
    if(!current())return;
    if(!fresh||!fresh.url)throw Error('Відеопосилання серії не отримано');
@@ -2638,7 +2650,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.24',[
+ openMenuGroup('UA Search 1.5.25',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2700,7 +2712,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.24 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.25 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
