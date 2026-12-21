@@ -9,4 +9,5 @@ assert.strictEqual(model.chooseVoice([],null),null);
 assert.deepStrictEqual(model.voiceOptions(null),[]);
 assert.deepStrictEqual(model.voiceOptions([{disabled:true,episodes:[{title:'x'}]}]),[]);
 assert.deepStrictEqual(model.voiceOptions([{seasons:[],episodes:[{title:'x'}]}]),[]);
-console.log('7 assertions passed');
+assert.ok(options.every(function(o){return o.season===1 && o.episode===1 && o.tabIndex===0;}));
+console.log('8 assertions passed');
