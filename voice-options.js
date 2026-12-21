@@ -4,12 +4,12 @@
 function voiceOptions(tabs) {
     if (!Array.isArray(tabs)) return [];
     var result = [];
-    tabs.forEach(function(tab) {
+    tabs.forEach(function(tab, tabIndex) {
         if (!tab || tab.disabled || /трейлер|trailer|тизер|teaser|promo/i.test(tab.tabName || '')) return;
         if (Array.isArray(tab.episodes) && !tab.seasons) {
             tab.episodes.forEach(function(ep, index) {
                 if (ep && typeof ep.title === 'string' && ep.title.trim()) {
-                    result.push({title: ep.title.trim(), index: index});
+                    result.push({title: ep.title.trim(), index: index, tabIndex: tabIndex, season: 1, episode: 1});
                 }
             });
         }
