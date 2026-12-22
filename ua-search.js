@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.31',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.32',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -72,22 +72,74 @@
    return 'na='+Number(/[?&]na=[^&]+/.test(search))+' ls='+Number(/[?&]ls=[^&]+/.test(search));
   } catch(e) { return 'unknown'; }
  }
+ // Android 1.14 may return a serialized {body,headers,currentUrl} without a status.
+ // Keep the response envelope local. Only the fields below may reach player diagnostics.
+ function readPlayerReply(raw,url,info,failed){
+  info.rawType=raw===null?'null':typeof raw;
+  info.callback=failed?'error':'success';
+  var value=raw;
+  if(typeof raw==='string'&&/^\s*\{/.test(raw)){
+   try{
+    var parsed=JSON.parse(raw);
+    if(parsed&&(typeof parsed.body==='string'||typeof parsed.data==='string'||parsed.status||parsed.statusCode))value=parsed;
+   }catch(ignore){}
+  }
+  var obj=value&&typeof value==='object'?value:{};
+  var status=Number(obj.status||obj.statusCode||(failed&&/^\d{3}$/.test(String(value))?value:0));
+  info.status=status>=100&&status<=599&&status%1===0?status:'unknown';
+  var field=typeof obj.body==='string'?'body':typeof obj.data==='string'?'data':'';
+  info.replyFormat=(value!==raw?'json':info.rawType)+(field?'.'+field:'');
+  var headers=obj.headers||{},ct=headers['content-type']||headers['Content-Type'];
+  info.contentType=typeof ct==='string'&&/^[a-z]+\/[a-z0-9.+-]+(?:\s*;|$)/i.test(ct)?ct.split(';')[0].trim().toLowerCase():'unknown';
+  info.finalUrlChange='unknown';
+  if(typeof obj.currentUrl==='string'&&obj.currentUrl){
+   try{
+    var start=new URL(url),end=new URL(obj.currentUrl);
+    info.finalUrlChange=start.origin!==end.origin?'origin':start.pathname!==end.pathname?'path':start.search!==end.search?'query':'none';
+   }catch(ignore){}
+  }
+  info.redirect=typeof obj.redirected==='boolean'?(obj.redirected?'yes':'no'):
+   info.finalUrlChange==='unknown'?'unknown':info.finalUrlChange==='none'?'not observed':'URL changed';
+  var body=field?obj[field]:value;
+  info.dataType=typeof body;
+  return body;
+ }
+ function playerSummary(info){
+  return {path:info.path,replyFormat:info.replyFormat||'unknown',callback:info.callback||'unknown',
+   httpStatus:info.status||'unknown',contentType:info.contentType||'unknown',
+   redirect:info.redirect||'unknown',finalUrlChange:info.finalUrlChange||'unknown'};
+ }
  function get(url, responseInfo) {
   return new Promise(function (resolve, reject) {
    var started=Date.now(), info=responseInfo||{};
    var request = new Lampa.Reguest(), done = false;
+   var options={dataType:'text',headers:/^https:\/\/zetvideo\.net\//i.test(url)?{Referer:'https://uafix.net/'}:{}};
+   if(responseInfo){
+    var path=new URL(url).pathname;
+    info.path=tortugaPath.test(path)?path:'unknown';
+    if(Lampa.Platform&&typeof Lampa.Platform.is==='function'&&Lampa.Platform.is('android'))options.returnHeaders=true;
+   }
    var timer = setTimeout(function () { finish(Error('Таймаут завантаження')); }, 15000);
    function finish(error, data) {
     if (done) return;
     done = true; clearTimeout(timer);
     info.elapsedMs=Date.now()-started;
     var host='unknown';try{var h=new URL(url).hostname;if(/^(?:www\.)?(?:uaserials\.com|tortuga\.tw)$/.test(h))host=h;}catch(e){}
-    debugRecord('http',{host:host,playerParams:responseInfo?playerQueryFlags(url):undefined,outcome:error?'failed':'received',elapsedMs:info.elapsedMs,rawType:info.rawType||'unknown',dataType:info.dataType||'unknown',status:info.status||'unknown',contentType:info.contentType||'unknown',length:typeof data==='string'?data.length:0});
+    var record={host:host,playerParams:responseInfo?playerQueryFlags(url):undefined,outcome:error?'failed':'received',elapsedMs:info.elapsedMs,rawType:info.rawType||'unknown',dataType:info.dataType||'unknown',status:info.status||'unknown',contentType:info.contentType||'unknown',length:typeof data==='string'?data.length:0};
+    if(responseInfo){
+     var summary=playerSummary(info);
+     Object.keys(summary).forEach(function(key){record[key]=summary[key];});
+    }
+    debugRecord('http',record);
     if (error) reject(error); else resolve(data);
    }
    try {
     request.native(url, function (raw) {
-     if(info){
+     if(done)return;
+     var text;
+     if(responseInfo)text=readPlayerReply(raw,url,info,false);
+     else {
+      text=typeof raw==='string'?raw:raw&&raw.data;
       info.rawType=raw===null?'null':typeof raw;
       info.dataType=raw&&typeof raw==='object'?typeof raw.data:'n/a';
       var status=raw&&typeof raw==='object'?Number(raw.status||raw.statusCode):0;
@@ -97,16 +149,17 @@
       info.contentType=typeof ct==='string'&&/^[a-z]+\/[a-z0-9.+-]+(?:\s*;|$)/i.test(ct)?ct.split(';')[0]:'unknown';
      }
      if(denial(info.status))return finish(accessFailure(info.status));
-     var text = typeof raw === 'string' ? raw : raw && raw.data;
      if (typeof text !== 'string') return finish(Error('Сервер повернув не текст'));
      var bodyCode=text.length<512?denial(text):0;
      if(bodyCode&&!responseInfo){info.status=bodyCode;return finish(accessFailure(bodyCode));}
      finish(null, text);
     }, function (err) {
-     var code=denial(err);
-     if(code)info.status=code;
+     if(done)return;
+     if(responseInfo)readPlayerReply(err,url,info,true);
+     var code=denial(info.status)||denial(err);
+     if(code&&!responseInfo)info.status=code;
      finish(code?accessFailure(code):Error('Не вдалося завантажити сторінку'));
-    }, false, {dataType: 'text',headers:/^https:\/\/zetvideo\.net\//i.test(url)?{Referer:'https://uafix.net/'}:{}});
+    }, false, options);
    } catch (e) { finish(e); }
   });
  }
@@ -188,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.31] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.32] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -286,7 +339,9 @@
    var raw=typeof html==='string'?html:'', path='unknown', scripts=0, inline=0, titlePresent=false;
    try{var u=new URL(url);if(tortugaPath.test(u.pathname))path=u.pathname;}catch(e){}
    try{var doc=new DOMParser().parseFromString(raw,'text/html');var nodes=doc.querySelectorAll('script');scripts=nodes.length;for(var i=0;i<nodes.length;i++)if(!nodes[i].hasAttribute('src'))inline++;titlePresent=!!doc.title;}catch(e){}
-   var diagnostic={path:path,playerParams:playerQueryFlags(url),length:raw.length,responseType:typeof html,titlePresent:titlePresent,scripts:scripts,inlineScripts:inline,core:raw.indexOf('TortugaCore')>=0,constructor:raw.indexOf('new TortugaCore(')>=0,possibleBlock:/access denied|too many requests|network ban|captcha|доступ заборонено/i.test(raw)};
+   var diagnostic=playerSummary(responseInfo);
+   var details={playerParams:playerQueryFlags(url),length:raw.length,responseType:typeof html,titlePresent:titlePresent,scripts:scripts,inlineScripts:inline,core:raw.indexOf('TortugaCore')>=0,constructor:raw.indexOf('new TortugaCore(')>=0,possibleBlock:/access denied|too many requests|network ban|captcha|доступ заборонено/i.test(raw)};
+   Object.keys(details).forEach(function(key){diagnostic[key]=details[key];});
    if(raw.length<512&&!diagnostic.constructor){
     var short=raw.trim(), plain=short;
     try{plain=new DOMParser().parseFromString(short,'text/html').body.textContent.trim();}catch(e){}
@@ -298,11 +353,17 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.31] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.32] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
-   if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw diagnostic.bodyCode?accessFailure(diagnostic.bodyCode):Error(accessError);}
+   if(accessError){
+    diagnostic.parseOutcome='skipped-access-error';
+    diagnostic.possibleBlock=true;
+    debugRecord('response',diagnostic);
+    var refusal=Error(accessError+(diagnostic.bodyCode?' (код у тексті: '+diagnostic.bodyCode+')':''));
+    if(diagnostic.bodyCode)refusal.bodyCode=diagnostic.bodyCode;
+    throw refusal;
+   }
    try{var data=parse(html);diagnostic.parseOutcome='success';debugRecord('response',diagnostic);data.metadata=metadata;return data;}catch(error){diagnostic.parseOutcome='failed';debugRecord('response',diagnostic);error.message+=' [HTML: '+diagnostic.length+'; '+path+'; core: '+diagnostic.core+'; scripts: '+scripts+'; block: '+diagnostic.possibleBlock+'; response: '+(diagnostic.shortResponse||'normal')+'; message: '+(diagnostic.messageKind||'n/a')+'; HTTP: '+diagnostic.httpStatus+'; type: '+diagnostic.contentType+']';throw error;}
   }); }).catch(function(error){error.metadata=metadata;throw error;});
  }
@@ -557,7 +618,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.31]');
+  a.unshift('[UA Search 1.5.32]');
   console.log.apply(console,a);
  }
 }
@@ -1916,7 +1977,7 @@ function Page(o) {
   stream.seasons=uaSeasons();
  }
  function accessDenied(error){
-  return !!window.UASerialsTortuga.denial(error)||/Сервер відмовив у доступі|Сервер обмежив частоту запитів/.test(error&&error.message||'');
+  return !!window.UASerialsTortuga.denial(error)||!!(error&&error.bodyCode)||/Сервер відмовив у доступі|Сервер обмежив частоту запитів/.test(error&&error.message||'');
  }
  function playbackOptions(fresh){
   return http(fresh.url,false).then(function(text){
@@ -2705,19 +2766,29 @@ function externalStreams(pageUrl){
 function debugMenu(){
  var rows=[];try{rows=JSON.parse(localStorage.getItem('uas_debug_v1')||'[]');}catch(e){}
  if(!Array.isArray(rows))rows=[];
- var items=rows.slice(0,20).map(function(r,i){return {title:(r.time||'').slice(11,19)+' · '+r.stage+' · '+(r.data.path||'')+' · '+(r.data.bodyCode||r.data.status||r.data.messageKind||r.data.length||r.data.htmlLength||''),value:String(i)};});
+ var items=rows.slice(0,20).map(function(r,i){
+  if(r.data&&r.data.replyFormat){
+   var d=r.data,code=d.httpStatus&&d.httpStatus!=='unknown'?'HTTP '+d.httpStatus:'HTTP ?';
+   return {title:(r.time||'').slice(11,19)+' · '+r.stage+' · '+d.path+' · '+code+(d.bodyCode?' · текст '+d.bodyCode:'')+' · '+(d.parseOutcome||d.callback),value:String(i)};
+  }
+  return {title:(r.time||'').slice(11,19)+' · '+r.stage+' · '+(r.data.path||'')+' · '+(r.data.bodyCode||r.data.status||r.data.messageKind||r.data.length||r.data.htmlLength||''),value:String(i)};});
  items.push({title:'Очистити журнал',value:'clear'});
  Lampa.Select.show({title:'UA Search · Debug (локально)',items:items,onBack:function(){setTimeout(menu,80);},onSelect:function(item){
   Lampa.Select.hide();
   if(item.value==='clear'){try{localStorage.removeItem('uas_debug_v1');}catch(e){}return setTimeout(debugMenu,100);}
   var r=rows[Number(item.value)];if(!r)return;
-  var fields=Object.keys(r.data||{}).map(function(k){return {title:k+': '+String(r.data[k]),value:k};});
+  var keys=Object.keys(r.data||{});
+  if(r.data&&r.data.replyFormat){
+   var first=['path','replyFormat','callback','httpStatus','bodyCode','contentType','redirect','finalUrlChange','parseOutcome'];
+   keys=first.filter(function(k){return keys.indexOf(k)>=0;}).concat(keys.filter(function(k){return first.indexOf(k)<0;}));
+  }
+  var fields=keys.map(function(k){return {title:k+': '+String(r.data[k]),value:k};});
   fields.unshift({title:'Версія: '+r.version+' · '+r.time,value:'info'});
   setTimeout(function(){Lampa.Select.show({title:'Debug · '+r.stage,items:fields,onBack:function(){setTimeout(debugMenu,80);},onSelect:function(){Lampa.Select.hide();setTimeout(debugMenu,80);}});},100);
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.31',[
+ openMenuGroup('UA Search 1.5.32',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2789,7 +2860,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.31 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.32 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
