@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.44',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.45',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.44] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.45] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -357,7 +357,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.44] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.45] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -665,7 +665,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.44]');
+  a.unshift('[UA Search 1.5.45]');
   console.log.apply(console,a);
  }
 }
@@ -1039,23 +1039,49 @@ function watchBar(record){
  var bar=$('<div></div>').css({height:'0.3em',background:'#555',borderRadius:'1em',overflow:'hidden'});
  bar.append($('<div></div>').css({width:p+'%',height:'100%',background:record&&record.done?'#54c77a':'#e6ad45'}));
  box.append(bar,$('<div></div>').text(record.done?'✓ Переглянуто':p+'% · '+watchTime(record.pos)));return box;}
+var watchMinimumMs=300000;
 function watchStart(it,s,e,restart){
- watchSession={it:it,s:s,e:e,record:restart?null:watchGet(it,s,e),video:null,until:Date.now()+45000,last:0};
+ var record=restart?null:watchGet(it,s,e);
+ watchSession={it:it,s:s,e:e,record:record,video:null,until:Date.now()+45000,last:0,
+  elapsed:0,since:null,qualified:!!(record&&!record.done&&record.pos>0)};
 }
-document.addEventListener('playing',function(ev){
- var w=watchSession,v=ev.target;
- if(!w||w.video||Date.now()>w.until||!v||v.tagName!=='VIDEO')return;
- w.video=v;
- if(w.record&&!w.record.done&&w.record.pos>0&&isFinite(v.duration)&&w.record.pos<v.duration){try{v.currentTime=w.record.pos;}catch(e){}}
-},true);
-function watchEvent(ev){var w=watchSession,v=ev.target;if(!w||w.video!==v||!isFinite(v.duration)||v.duration<=0)return;
- var done=ev.type==='ended'||watchComplete(w.s,w.e,v.currentTime,v.duration);
- if(ev.type==='timeupdate'&&Date.now()-w.last<10000&&!(done&&!w.completed))return;
- if(v.currentTime<1&&ev.type!=='ended')return;
- w.last=Date.now();w.completed=done;watchSave(w.it,w.s,w.e,v.currentTime,v.duration,done);
- if(ev.type==='ended')watchSession=null;
+function watchClock(){return typeof performance!=='undefined'&&performance.now?performance.now():Date.now();}
+function watchEvent(ev){
+ var w=watchSession,v=ev.target,type=ev.type;
+ if(!w||!v||v.tagName!=='VIDEO')return;
+ if(!w.video){
+  if(type!=='playing'||Date.now()>w.until)return;
+  w.video=v;
+  if(w.record&&!w.record.done&&w.record.pos>0&&isFinite(v.duration)&&w.record.pos<v.duration){
+   try{v.currentTime=w.record.pos;}catch(e){}
+  }
+ }
+ if(w.video!==v)return;
+ // Count playback time, not the seek position. Pauses and buffering do not count.
+ var now=watchClock();
+ if(type==='playing'){
+  if(w.since===null&&!v.seeking)w.since=now;
+  return;
+ }
+ if(w.since!==null){
+  w.elapsed+=Math.max(0,now-w.since);
+  w.since=type==='timeupdate'?now:null;
+ }
+ if(type==='waiting'||type==='seeking')return;
+ if(type==='seeked'){
+  if(!v.paused&&!v.seeking&&v.readyState>=3)w.since=now;
+  return;
+ }
+ if(type==='ended')watchSession=null;
+ if(!w.qualified&&w.elapsed<watchMinimumMs)return;
+ if(!isFinite(v.duration)||v.duration<=0||!isFinite(v.currentTime))return;
+ var done=type==='ended'||watchComplete(w.s,w.e,v.currentTime,v.duration);
+ if(type==='timeupdate'&&w.last&&Date.now()-w.last<10000&&!(done&&!w.completed))return;
+ if(v.currentTime<1&&type!=='ended')return;
+ w.qualified=true;w.last=Date.now();w.completed=done;
+ watchSave(w.it,w.s,w.e,v.currentTime,v.duration,done);
 }
-['timeupdate','pause','ended'].forEach(function(event){document.addEventListener(event,watchEvent,true);});
+['playing','waiting','seeking','seeked','timeupdate','pause','ended'].forEach(function(event){document.addEventListener(event,watchEvent,true);});
 function playStream(it,stream,quality) {
  var url = quality && quality.url ?
   quality.url : stream.url;
@@ -3318,7 +3344,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.44',[
+ openMenuGroup('UA Search 1.5.45',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'UA Serials',value:'group_uaserials'},
@@ -3386,7 +3412,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.44 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.45 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
