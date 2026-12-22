@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.42',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.43',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.42] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.43] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -357,7 +357,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.42] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.43] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -665,7 +665,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.42]');
+  a.unshift('[UA Search 1.5.43]');
   console.log.apply(console,a);
  }
 }
@@ -1008,12 +1008,24 @@ function resolveStream(it,season,episode,voice) {
 }
 
 var watchStoreKey='ua_search_watch_v1', watchSession=null;
-function watchRead(){try{return JSON.parse(localStorage.getItem(watchStoreKey)||'{}')||{};}catch(e){return {};}}
+function watchComplete(s,e,pos,dur){
+ return isFinite(pos)&&isFinite(dur)&&dur>0&&pos/dur>=(s||e?0.95:0.97);
+}
+function watchRead(){
+ try{
+  var all=JSON.parse(localStorage.getItem(watchStoreKey)||'{}')||{};
+  Object.keys(all).forEach(function(k){
+   var r=all[k];
+   if(r&&!r.done&&!r.s&&!r.e&&watchComplete(0,0,r.pos,r.dur))r.done=true;
+  });
+  return all;
+ }catch(e){return {};}
+}
 function watchKey(it,s,e){return (it.tmdb_id?'tmdb:'+it.tmdb_id:(it.external_source||'uakino')+':'+itemKey(it))+':'+(s||0)+':'+(e||0);}
 function watchGet(it,s,e){return watchRead()[watchKey(it,s,e)]||null;}
 function watchSave(it,s,e,pos,dur,done){
  var all=watchRead(),key=watchKey(it,s,e);
- all[key]={item:it,s:s||0,e:e||0,pos:pos||0,dur:dur||0,done:!!done,updated:Date.now()};
+ all[key]={item:it,s:s||0,e:e||0,pos:pos||0,dur:dur||0,done:!!done||watchComplete(s,e,pos,dur),updated:Date.now()};
  var keys=Object.keys(all).sort(function(a,b){return all[b].updated-all[a].updated;});
  keys.slice(500).forEach(function(k){delete all[k];});
  try{localStorage.setItem(watchStoreKey,JSON.stringify(all));}catch(e){log(e.message);}
@@ -1022,7 +1034,7 @@ function watchLatest(it){var all=watchRead(),prefix=watchKey(it,0,0).replace(/:0
 function watchTime(n){n=Math.floor(n||0);return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(function(v){return ('0'+v).slice(-2);}).join(':');}
 function watchBar(record){
  if(!record||(!record.done&&!(record.pos>0)))return null;
- var p=record.done?100:Math.min(100,Math.round(record.pos/(record.dur||1)*100));
+ var p=record.done?100:Math.min(100,Math.floor(record.pos/(record.dur||1)*100));
  var box=$('<div></div>').css({margin:'0.35em 0',fontSize:'0.75em',color:record&&record.done?'#54c77a':'#e6ad45'});
  var bar=$('<div></div>').css({height:'0.3em',background:'#555',borderRadius:'1em',overflow:'hidden'});
  bar.append($('<div></div>').css({width:p+'%',height:'100%',background:record&&record.done?'#54c77a':'#e6ad45'}));
@@ -1037,9 +1049,10 @@ document.addEventListener('playing',function(ev){
  if(w.record&&!w.record.done&&w.record.pos>0&&isFinite(v.duration)&&w.record.pos<v.duration){try{v.currentTime=w.record.pos;}catch(e){}}
 },true);
 function watchEvent(ev){var w=watchSession,v=ev.target;if(!w||w.video!==v||!isFinite(v.duration)||v.duration<=0)return;
- if(ev.type==='timeupdate'&&Date.now()-w.last<10000)return;
+ var done=ev.type==='ended'||watchComplete(w.s,w.e,v.currentTime,v.duration);
+ if(ev.type==='timeupdate'&&Date.now()-w.last<10000&&!(done&&!w.completed))return;
  if(v.currentTime<1&&ev.type!=='ended')return;
- w.last=Date.now();watchSave(w.it,w.s,w.e,v.currentTime,v.duration,ev.type==='ended'||v.currentTime/v.duration>=0.95);
+ w.last=Date.now();w.completed=done;watchSave(w.it,w.s,w.e,v.currentTime,v.duration,done);
  if(ev.type==='ended')watchSession=null;
 }
 ['timeupdate','pause','ended'].forEach(function(event){document.addEventListener(event,watchEvent,true);});
@@ -1747,7 +1760,7 @@ function Page(o) {
   el.find('.uas133-name').text(titleOf(it));
   if(it.original_title&&it.original_title!==titleOf(it))el.find('.uas133-name').after($('<div class="uas133-original"></div>').css({overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis',fontSize:'0.85em',opacity:0.75}).text(it.original_title));
   el.find('.uas133-meta').text(it.media_type==='person'?'Актор':metadata(it));
-  if(it.media_type!=='person')el.append(watchBar(watchLatest(it)));
+  if(it.media_type!=='person')el.append($('<div class="uas133-progress"></div>').append(watchBar(watchLatest(it))));
 
   el.on('hover:enter',function() {
    if(it.media_type==='person'){note('Фільмографія поки недоступна');return;}
@@ -2501,6 +2514,16 @@ function Page(o) {
   zone='tiles';
   selected=null;
   detail.hide();
+  if(category==='watch_continue'){
+   var history=watchRead();
+   allItems=allItems.filter(function(it){
+    var prefix=watchKey(it,0,0).replace(/:0:0$/,'')+':';
+    return Object.keys(history).some(function(k){return k.indexOf(prefix)===0&&!history[k].done;});
+   });
+   draw(true);
+  }else if(pos>=0&&tiles[pos]){
+   $(tiles[pos]).find('.uas133-progress').empty().append(watchBar(watchLatest(visibleItems[pos])));
+  }
   filterBar.show();
   statusBar.show();
   body.show();
@@ -3257,7 +3280,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.42',[
+ openMenuGroup('UA Search 1.5.43',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'UA Serials',value:'group_uaserials'},
@@ -3325,7 +3348,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.42 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.43 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
