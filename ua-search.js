@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.27',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.28',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -186,7 +186,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.27] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.28] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -295,7 +295,7 @@
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.27] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.28] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw diagnostic.bodyCode?accessFailure(diagnostic.bodyCode):Error(accessError);}
@@ -532,6 +532,10 @@ var COMPONENT = 'ua_search_1312';
 var LIMIT = 60;
 var MAX_PAGES = 30;
 
+var UA_KINO_ENABLED = false;
+function availableItem(it){
+ return UA_KINO_ENABLED || !!(it && it.external_source && !/^ua\s*kino/i.test(it.external_source));
+}
 var CATS = [
  ['new','Новинки'],
  ['films','Фільми'],
@@ -549,7 +553,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.27]');
+  a.unshift('[UA Search 1.5.28]');
   console.log.apply(console,a);
  }
 }
@@ -618,6 +622,7 @@ function uaRequest(url){
  });
 }
 function request(path) {
+ if(!UA_KINO_ENABLED)return Promise.reject(Error('UA Kino тимчасово вимкнено'));
  var primary = API;
  var backup = primary === API_FALLBACK ? 'https://uakino.eu' : API_FALLBACK;
  return uaRequest(primary+path).catch(function(firstError) {
@@ -630,7 +635,7 @@ function request(path) {
 }
 
 function list(cat,page,options) {
- if(cat.indexOf('watch_')===0){if(page>1)return Promise.resolve([]);var all=watchRead(),seen={};return Promise.resolve(Object.keys(all).map(function(k){return all[k];}).sort(function(a,b){return b.updated-a.updated;}).filter(function(r){return cat==='watch_all'||(cat==='watch_done'?r.done:!r.done);}).filter(function(r){var k=watchKey(r.item,0,0);if(seen[k])return false;seen[k]=true;return true;}).map(function(r){return r.item;}));}
+ if(cat.indexOf('watch_')===0){if(page>1)return Promise.resolve([]);var all=watchRead(),seen={};return Promise.resolve(Object.keys(all).map(function(k){return all[k];}).sort(function(a,b){return b.updated-a.updated;}).filter(function(r){return availableItem(r.item)&&(cat==='watch_all'||(cat==='watch_done'?r.done:!r.done));}).filter(function(r){var k=watchKey(r.item,0,0);if(seen[k])return false;seen[k]=true;return true;}).map(function(r){return r.item;}));}
  if(cat.indexOf('ext_')===0)return externalList(cat,page,options);
  return request(
   '/hls/api/lampa/list?cat='+enc(cat)+
@@ -1106,7 +1111,7 @@ function search(category) {
 
  var session = {
   id:++searchSessionId,
-  category:typeof category==='string'?category:'new',
+  category:typeof category==='string'?category:(UA_KINO_ENABLED?'new':'ext_uaserials'),
   finished:false,
   openedAt:Date.now(),
   seenInput:false,
@@ -2152,6 +2157,7 @@ function Page(o) {
   });
  }
  function openDetails(it){
+  if(!availableItem(it))return note('UA Kino тимчасово вимкнено');
   detailModalOpen=false;uaCatalog=null;detailLoading=false;detailError='';externalCandidates=[];
   if(isUASerials(it)){var fields=uaCardFields(it.title||it.name,false);if(fields.title)it.title=fields.title;if(fields.original&&!it.original_title)it.original_title=fields.original;if(fields.year&&!it.year)it.year=fields.year;if(fields.rating&&!it.rating)it.rating=fields.rating;}
   selected=it;stream=null;qualities=[];selectedQuality=null;selectedSeason=0;selectedEpisode=0;selectedVoice='';episodeRowCursor=0;episodeColCursor=0;detailCursor=0;
@@ -2678,26 +2684,27 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.27',[
+ openMenuGroup('UA Search 1.5.28',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
-  {title:'UA Kino',value:'group_uakino'},
   {title:'UA Serials',value:'group_uaserials'},
   
   {title:'UAFLIX',value:'ext_uafix'},
-  {title:'Debug · Діагностика',value:'debug_local'}
+  {title:'Debug · Діагностика',value:'debug_local'},
+  {title:UA_KINO_ENABLED?'UA Kino':'UA Kino · тимчасово вимкнено',value:'group_uakino',ghost:!UA_KINO_ENABLED,noenter:!UA_KINO_ENABLED}
  ],false);
 }
 function openMenuGroup(title,choices,sub){
  Lampa.Select.show({title:title,items:choices,onBack:function(){setTimeout(sub?menu:focusMenu,80);},onSelect:function(item){
+  if(!UA_KINO_ENABLED&&(item.value==='group_uakino'||item.value==='find_new'))return;
   try{Lampa.Select.hide();}catch(e){}
   var value=item.value;
   if(value==='debug_local')return setTimeout(debugMenu,100);
   if(value.indexOf('watch_')===0)return show('',value,item.title);
   if(value==='group_uakino')return setTimeout(function(){openMenuGroup('UA Kino',[{title:'⌕ Пошук',value:'search'}].concat(CATS.map(function(c){return {title:c[1],value:c[0]};})),true);},100);
   if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[{title:'⌕ Пошук',value:'find_ext_uaserials'},{title:'Фільми',value:'ext_uaserials'},{title:'Серіали',value:'ext_uaserials_series'}],true);},100);
-  if(value==='search_sources')return setTimeout(function(){openMenuGroup('Пошук · джерело',[{title:'UA Serials · Фільми',value:'find_ext_uaserials'},{title:'UA Serials · Серіали',value:'find_ext_uaserials_series'},{title:'UAFLIX',value:'find_ext_uafix'},{title:'UA Kino',value:'find_new'}],true);},100);
+  if(value==='search_sources')return setTimeout(function(){openMenuGroup('Пошук · джерело',[{title:'UA Serials · Фільми',value:'find_ext_uaserials'},{title:'UA Serials · Серіали',value:'find_ext_uaserials_series'},{title:'UAFLIX',value:'find_ext_uafix'}].concat(UA_KINO_ENABLED?[{title:'UA Kino',value:'find_new'}]:[]),true);},100);
   if(value.indexOf('find_')===0)return setTimeout(function(){search(value.slice(5));},180);
   if(value==='search')return setTimeout(search,180);
   if(value.indexOf('ext_')===0){var source=EXTERNAL_SOURCES[value.slice(4)];if(source)show('',value,source.name);return;}
@@ -2740,7 +2747,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.27 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.28 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
