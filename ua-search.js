@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.29',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.30',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -110,10 +110,12 @@
    } catch (e) { finish(e); }
   });
  }
+ // Accept only player URLs supplied by the source. Never rewrite a denied path.
+ var tortugaPath=/^\/(?:embed|vod|usp|usped)\/\d+\/?$/;
  function tortuga(url, base) {
   try {
    var u = new URL(url, base);
-   return u.protocol === 'https:' && /^(?:www\.)?tortuga\.tw$/i.test(u.hostname) && /^\/(?:embed|vod|usp)\/\d+\/?$/.test(u.pathname) ? u.href : '';
+   return u.protocol === 'https:' && /^(?:www\.)?tortuga\.tw$/i.test(u.hostname) && !u.username && !u.password && !u.port && tortugaPath.test(u.pathname) ? u.href : '';
   } catch (e) { return ''; }
  }
  var cryptoPromise;
@@ -186,7 +188,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.29] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.30] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -221,7 +223,9 @@
   var frames = doc.querySelectorAll('iframe[src],iframe[data-src]');
   for (var i = 0; i < frames.length; i++) {
    var url = tortuga(frames[i].getAttribute('src') || frames[i].getAttribute('data-src'), base);
-   if (url && (/\/embed\//.test(url) || (frames[i].classList.contains('uas-player') && /\/usp\//.test(url)))) return Promise.resolve(url);
+   if (!url) continue;
+   var path = new URL(url).pathname;
+   if (/^\/embed\//.test(path) || (frames[i].classList.contains('uas-player') && /^\/(?:usp|usped)\//.test(path))) return Promise.resolve(url);
   }
   throw Error('Основний плеєр Tortuga не знайдено. Метадані embedUrl можуть містити трейлер');
  }
@@ -280,7 +284,7 @@
    metadata=metadataFrom(html);return locate(html, pageUrl);
   })).then(function (url) { if(url&&url.deferredAudio){url.metadata=metadata;return url;} var responseInfo={};return get(url,responseInfo).then(function(html){
    var raw=typeof html==='string'?html:'', path='unknown', scripts=0, inline=0, titlePresent=false;
-   try{var u=new URL(url);if(/^\/(vod|usp|embed)\/\d+\/?$/.test(u.pathname))path=u.pathname;}catch(e){}
+   try{var u=new URL(url);if(tortugaPath.test(u.pathname))path=u.pathname;}catch(e){}
    try{var doc=new DOMParser().parseFromString(raw,'text/html');var nodes=doc.querySelectorAll('script');scripts=nodes.length;for(var i=0;i<nodes.length;i++)if(!nodes[i].hasAttribute('src'))inline++;titlePresent=!!doc.title;}catch(e){}
    var diagnostic={path:path,playerParams:playerQueryFlags(url),length:raw.length,responseType:typeof html,titlePresent:titlePresent,scripts:scripts,inlineScripts:inline,core:raw.indexOf('TortugaCore')>=0,constructor:raw.indexOf('new TortugaCore(')>=0,possibleBlock:/access denied|too many requests|network ban|captcha|доступ заборонено/i.test(raw)};
    if(raw.length<512&&!diagnostic.constructor){
@@ -295,7 +299,7 @@
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
    diagnostic.httpStatus=responseInfo.status||'unknown';diagnostic.contentType=responseInfo.contentType||'unknown';
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.29] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.30] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){diagnostic.parseOutcome='skipped-access-error';diagnostic.possibleBlock=true;debugRecord('response',diagnostic);throw diagnostic.bodyCode?accessFailure(diagnostic.bodyCode):Error(accessError);}
@@ -553,7 +557,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.29]');
+  a.unshift('[UA Search 1.5.30]');
   console.log.apply(console,a);
  }
 }
@@ -2710,7 +2714,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.29',[
+ openMenuGroup('UA Search 1.5.30',[
   {title:'▶ Продовжити перегляд',value:'watch_continue'},
   {title:'Історія переглядів',value:'watch_all'},
   {title:'✓ Переглянуті',value:'watch_done'},
@@ -2776,7 +2780,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.29 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.30 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
