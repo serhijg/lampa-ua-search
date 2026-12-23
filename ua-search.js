@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.67',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.68',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.67] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.68] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -391,7 +391,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.67] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.68] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -579,6 +579,20 @@
   }
   return clean(description);
  }
+ function flixPremiere(doc){
+  // Only a dated announcement with no embedded player qualifies.
+  if(!doc.body||doc.querySelector('#fplayer iframe,.fplayer iframe,video[src]'))return '';
+  var text=String(doc.body.textContent||'').replace(/\s+/g,' ');
+  var match=text.match(/прем[’'ʼ`]?єра\s*[:–—-]\s*((?:\d{1,2}\s+)?(?:січень|січня|лютий|лютого|березень|березня|квітень|квітня|травень|травня|червень|червня|липень|липня|серпень|серпня|вересень|вересня|жовтень|жовтня|листопад|листопада|грудень|грудня)\s+20\d{2}|\d{1,2}\.\d{1,2}\.20\d{2}|20\d{2})\b/i);
+  if(!match)return '';
+  var year=Number(match[1].slice(-4));
+  if(year<new Date().getFullYear())return '';
+  if(!/рекомендуємо не чекати і переглянути інше кіно/i.test(text)&&!Array.prototype.some.call(doc.querySelectorAll('button,#fplayer,.fplayer'),function(node){
+   var label=String(node.textContent||'').replace(/\s+/g,' ');
+   return /прем[’'ʼ`]?єра/i.test(label)&&label.indexOf(match[1])!==-1;
+  }))return '';
+  return match[1];
+ }
  function uaflixCatalog(pageUrl,html){
   var doc=new DOMParser().parseFromString(html,'text/html'),links=doc.querySelectorAll('a[href]'),episodes=[],seen={};
   for(var i=0;i<links.length;i++){
@@ -595,7 +609,11 @@
   info.overview=flixPlot(doc,info.overview);
   if(episodes.length){episodes.sort(function(a,b){return Number(a.season)-Number(b.season)||Number(a.number)-Number(b.number);});return {episodes:episodes,isSeries:true,metadata:info};}
   var players;
-  try{players=uaflixPlayers(html,pageUrl);}catch(error){error.metadata=info;throw error;}
+  try{players=uaflixPlayers(html,pageUrl);}catch(error){
+   error.metadata=info;
+   if(error.message==='Плеєр UAFLIX не знайдено')error.premiere=flixPremiere(doc);
+   throw error;
+  }
   return {episodes:[{id:'1-1',season:'1',number:'1',title:'Фільм',voices:[{name:'UAFLIX',url:'',embed:players[0],fallbacks:players.slice(1),subtitles:[]}]}],isSeries:false,metadata:info};
  }
  function resolveUaflixPage(stream){
@@ -717,7 +735,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.67]');
+  a.unshift('[UA Search 1.5.68]');
   console.log.apply(console,a);
  }
 }
@@ -2556,12 +2574,14 @@ function Page(o) {
     if(!eps.some(function(e){return e.number===selectedEpisode;}))selectedEpisode=(eps[0]&&eps[0].number)||0;
    }
   }
+  var premiere=stream&&stream.premiere;
+  if(premiere)info.append($('<div class="uas133-premiere"></div>').text('Анонс · Прем’єра — '+premiere));
   var watched=seasons.length?null:watchGet(selected,0,0);
   var saved=selected.url&&laterHas(selected);
   posterMarks(image,saved,watched&&watched.done);
   if(watched)info.append(watchBar(watched));
   var playLabel=uaBrowserFallback()?'Відкрити на UA Serials':watched&&!watched.done&&watched.pos?'Продовжити з '+watchTime(watched.pos):'Дивитися';
-  addDetailControl('play',playLabel,function(){
+  if(!premiere)addDetailControl('play',playLabel,function(){
    if(seasons.length)startPlayback(true);
    else playSelected();
   });
@@ -2570,7 +2590,7 @@ function Page(o) {
     if(selected&&laterToggle(selected))renderDetails();
    },saved);
   }
-  if(!seasons.length){
+  if(!premiere&&!seasons.length){
    addDetailControl('watched',watched&&watched.done?'Зняти позначку':'Позначити переглянутим',function(){
     if(watched&&watched.done){
      var all=watchRead(true);delete all[watchKey(selected,0,0)];
@@ -2847,6 +2867,10 @@ function Page(o) {
     if(destroyed||token!==detailRequest||view!=='detail'||selected!==it)return;
     if(hideDeniedTitle(it,error)){leaveHiddenTitle();return;}
     var metadata=error.metadata||{};applyDetailInfo(it,metadata);
+    if(error.premiere){
+     stream={premiere:error.premiere,blocked:'Відео ще недоступне'};
+     detailLoading=false;detailError='';renderDetails();enrichUaCast(it,token);return;
+    }
     it.uaAudioNames=Array.isArray(error.audioNames)?error.audioNames.slice(0,30):[];detailLoading=false;detailError=error.message;renderDetails();enrichUaCast(it,token);
    });
    return;
@@ -3723,7 +3747,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.67',[
+ openMenuGroup('UA Search 1.5.68',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3808,11 +3832,12 @@ function init(){
  css += '.uas133-detail-poster{position:relative}.uas133-marks{position:absolute;top:.48em;right:.48em;display:flex;pointer-events:none}'+
   '.uas133-marks>span{display:flex;align-items:center;justify-content:center;width:1.85em;height:1.85em;margin-left:.28em;border-radius:50%;background:rgba(12,17,25,.93);box-shadow:0 1px 5px #0008}'+
   '.uas133-marks svg{width:1.27em;height:1.27em}.uas133-mark-later{color:#ffcf55}.uas133-mark-done{color:#54ee96}';
+ css += '.uas133-premiere{margin-top:.55em;font-weight:600;color:#ffda79}';
  function ensureStyle(){if(document.getElementById('uas133-style'))return;var style=document.createElement('style');style.id='uas133-style';style.type='text/css';style.appendChild(document.createTextNode(css));document.head.appendChild(style);}
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.67 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.68 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
