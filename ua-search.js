@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.62',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.63',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.62] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.63] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -391,7 +391,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.62] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.63] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -717,7 +717,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.62]');
+  a.unshift('[UA Search 1.5.63]');
   console.log.apply(console,a);
  }
 }
@@ -1531,6 +1531,8 @@ function search(category) {
 function Page(o) {
  var root,scroll,filterBar,statusBar,body,detail;
  var tiles=[],filters=[],detailControls=[];
+ function byRating(a,b){return ratingOf(b)-ratingOf(a);}
+ var ratingOrder=null;
  var allItems=[],visibleItems=[],seen={},drawnRevision=hiddenRevision;
 
  var cursor=0,filterCursor=0,detailCursor=0;
@@ -1798,9 +1800,12 @@ function Page(o) {
     return rule.urls[it.url]===true;
    });
   });
-  if(flixFilters&&localRatingSort)result.sort(function(a,b){return ratingOf(b)-ratingOf(a);});
   if(flixFilters)return flixRating?result.filter(function(it){return ratingOf(it)>=flixRating;}):result;
 
+  if(settings.sort==='rating'){
+   if(!ratingOrder)ratingOrder=allItems.slice().sort(byRating);
+   result=ratingOrder.filter(visibleTitle);
+  }else ratingOrder=null;
   if(query) {
    var term=norm(query);
 
@@ -1843,12 +1848,6 @@ function Page(o) {
   if(settings.rating) {
    result=result.filter(function(it) {
     return ratingOf(it)>=settings.rating;
-   });
-  }
-
-  if(settings.sort==='rating') {
-   result.sort(function(a,b) {
-    return ratingOf(b)-ratingOf(a);
    });
   }
 
@@ -2073,7 +2072,7 @@ function Page(o) {
     flixRating=replace.rating;
    }
    if(items.collections)collections=items.collections;
-   var added=0,newKeys=localRatingSort?Object.create(null):null;
+   var batch=[];
 
    items.forEach(function(it) {
     var key=itemKey(it);
@@ -2081,10 +2080,13 @@ function Page(o) {
     if(!key || seen[key]) return;
 
     seen[key]=true;
-    allItems.push(it);
-    if(newKeys)newKeys[key]=true;
-    added++;
+    batch.push(it);
    });
+   // Freeze earlier rows. Rank only unseen titles from the new page.
+   if(localRatingSort)batch.sort(byRating);
+   var added=batch.length;
+   allItems=allItems.concat(batch);
+   if(ratingOrder)ratingOrder=ratingOrder.concat(batch.slice().sort(byRating));
 
    page=next;
    loading=false;
@@ -2104,13 +2106,7 @@ function Page(o) {
     if(changing&&flixRating&&!allItems.some(ratingOf)){flixRating=settings.rating=0;note('У цій добірці немає оцінок');}
     renderFilters();
    }
-   if(localRatingSort&&zone==='tiles'&&cursor===previousCount){
-    var sorted=applyFilters();
-    for(var k=0;k<sorted.length;k++){
-     if(newKeys[itemKey(sorted[k])]){cursor=k;break;}
-    }
-    draw(false);
-   }else draw(!changing);
+   draw(!changing);
    if(changing&&!visibleItems.length&&active())focusFilter(0);
    if(flixFilters&&!changing&&next>1&&!visibleItems.length&&active()&&view==='catalog')restoreFocus();
    // No background metadata requests: only explicit detail navigation.
@@ -2118,7 +2114,7 @@ function Page(o) {
    if(items.xfNotice)updateStatus(items.xfNotice);
    else if(flixFilters&&!changing&&next>1&&visibleItems.length===previousCount)
     updateStatus(hasMore?'На цій сторінці немає нових збігів. Можна завантажити наступну':'Нових збігів немає. Кінець каталогу');
-   else if(localRatingSort)updateStatus('За рейтингом серед завантажених карток');
+   else if(localRatingSort)updateStatus('Сортування за рейтингом у межах сторінки');
    else if(Object.keys(xfLocal).length)updateStatus(visibleItems.length?'Збіги серед завантажених сторінок':'На завантажених сторінках немає підтверджених збігів');
    else if(!hasMore)
     updateStatus(linkedPages&&items.nextUrl&&page>=MAX_PAGES?'Ліміт сторінок':'Кінець каталогу');
@@ -2269,6 +2265,7 @@ function Page(o) {
    ];
   }
   selectOptions(title,choices,function(v){
+   if(type==='sort')ratingOrder=null;
    settings[type]=v;
    renderFilters();
    if(flixFilters){updateStatus('Натисніть «Застосувати»');return;}
@@ -2857,11 +2854,11 @@ function Page(o) {
   selected=null;
   detail.hide();
   if(category==='watch_later'){
-   allItems=laterItems();
+   ratingOrder=null;allItems=laterItems();
    draw(true);
   }else if(category==='watch_continue'){
    var history=watchRead();
-   allItems=allItems.filter(function(it){
+   ratingOrder=null;allItems=allItems.filter(function(it){
     var prefix=watchKey(it,0,0).replace(/:0:0$/,'')+':';
     return Object.keys(history).some(function(k){return k.indexOf(prefix)===0&&!history[k].done;});
    });
@@ -3662,7 +3659,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.62',[
+ openMenuGroup('UA Search 1.5.63',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3742,7 +3739,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.62 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.63 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
