@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.51',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.52',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.51] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.52] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -357,7 +357,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.51] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.52] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -683,7 +683,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.51]');
+  a.unshift('[UA Search 1.5.52]');
   console.log.apply(console,a);
  }
 }
@@ -1497,7 +1497,7 @@ function Page(o) {
  var uaDirect=/^ext_uaserials(?:_series)?$/.test(category)&&!!query;
  var flixSearch=/^ext_uafix(?:_series)?$/.test(category)&&query.trim();
  var flixFilters=/^ext_uafix(?:_series)?$/.test(category)&&!query;
- var xf=null,pendingXF=null;
+ var xf=null,pendingXF=null,localYear='';
  var collections={genre:[],year:[]},flixRating=0;
  var uaMovieFilters=category==='ext_uaserials'&&!query;
  var appliedUrl=uaDirect?'https://uaserials.com/search/'+enc(query.trim())+'/':'';
@@ -1715,6 +1715,7 @@ function Page(o) {
  function applyFilters() {
   var result=allItems.filter(visibleTitle);
   if(uaDirect||uaMovieFilters||flixSearch)return result;
+  if(flixFilters&&localYear)result=result.filter(function(it){return Number(it.year)===Number(localYear);});
   if(flixFilters)return flixRating?result.filter(function(it){return ratingOf(it)>=flixRating;}):result;
 
   if(query) {
@@ -1895,7 +1896,7 @@ function Page(o) {
   var changing=flixFilters&&replace&&replace.flixApply===true;
   if(destroyed||loading)return;
   if(!changing){
-   if(pendingXF){updateStatus('Спочатку застосуйте зміну фільтра');return;}
+   if(flixFilters&&pendingXF){updateStatus('Натисніть «Застосувати»');return;}
    if(!hasMore)return;
    if(appliedUrl&&!nextAppliedUrl){hasMore=false;return;}
    if(!appliedUrl&&page>=MAX_PAGES){
@@ -1912,12 +1913,44 @@ function Page(o) {
   updateStatus('Завантаження…');
 
   var requestedUrl=changing?replace.url:nextAppliedUrl;
-  list(category,next,{xf:xf,change:changing?replace.change:null,story:flixSearch,url:requestedUrl,root:changing?replace.url:appliedUrl}).then(function(items) {
+  // One form field per POST. Only commit the final, verified page to the UI.
+  function applyXF(){
+   var fields=xf,changes=replace.reset?[{clear:true}]:Object.keys(pendingXF).map(function(k){return {key:k,value:pendingXF[k]};});
+   changes.sort(function(a,b){return Number(b.key==='god')-Number(a.key==='god');});
+   var year=replace.reset?'':localYear;
+   function step(index){
+    if(destroyed||token!==requestId)return Promise.resolve();
+    var wait=5000-(Date.now()-externalLastRequest);
+    if(wait>0)return new Promise(function(resolve){setTimeout(resolve,wait);}).then(function(){return step(index);});
+    updateStatus('Застосування фільтрів '+(index+1)+' з '+changes.length);
+    var change=changes[index];
+    return list(category,1,{xf:fields,change:change}).then(function(items){
+     if(destroyed||token!==requestId)return;
+     if(change.key==='god')year='';
+     if(!xfMatches(fields,items.xf,change)){
+      // Some sessions lose the year on the next POST. Only use known card years.
+      if(!change.clear&&change.key!=='god'&&fields.god&&/^(19|20)[0-9]{2}$/.test(fields.god.active)&&items.xf&&items.xf.god&&!items.xf.god.active){
+       year=fields.god.active;
+       fields=Object.assign({},fields,{god:items.xf.god});
+      }
+      if(!xfMatches(fields,items.xf,change))throw Error('UAFLIX не підтвердив поєднання фільтрів. Вибір збережено');
+      items.xfNotice='';
+     }
+     fields=items.xf;
+     if(index+1<changes.length)return step(index+1);
+     items.localYear=year;
+     return items;
+    });
+   }
+   return step(0);
+  }
+  var result=changing&&xf?applyXF():list(category,next,{xf:xf,story:flixSearch,url:requestedUrl,root:changing?replace.url:appliedUrl});
+  result.then(function(items) {
    if(destroyed || token!==requestId) return;
 
    if(flixFilters&&items.xf){
     xf=items.xf;
-    if(changing)pendingXF=null;
+    if(changing){pendingXF=null;localYear=items.localYear||'';}
    }
    if(changing){
     appliedUrl=replace.url;visitedApplied={};allItems=[];seen={};emptyPages=0;cursor=0;
@@ -1959,6 +1992,7 @@ function Page(o) {
    // No background metadata requests: only explicit detail navigation.
 
    if(items.xfNotice)updateStatus(items.xfNotice);
+   else if(localYear)updateStatus('Рік перевірено за даними карток. Записи без року приховано');
    else if(!hasMore)
     updateStatus(linkedPages&&items.nextUrl&&page>=MAX_PAGES?'Ліміт сторінок':'Кінець каталогу');
    else if(query||!visibleItems.length)
@@ -2008,13 +2042,16 @@ function Page(o) {
    if(xf){
     if(type==='reset'||type==='apply'){
      if(type==='apply'&&!pendingXF){note('Виберіть фільтр');return;}
-     loadNext({flixApply:true,url:'',rating:0,change:type==='reset'?{clear:true}:pendingXF});
+     loadNext({flixApply:true,url:'',rating:0,reset:type==='reset'});
      return;
     }
     if(!xf[type])return;
-    if(pendingXF&&pendingXF.key!==type){note('Спочатку застосуйте попередню зміну');return;}
-    selectOptions(xfLabels[type],xf[type].choices.map(function(entry){return {title:entry.title,value:entry.value};}),function(v){
-     pendingXF=v===xf[type].active?null:{key:type,value:v};
+    var applied=type==='god'&&localYear?localYear:xf[type].active;
+    var choice=pendingXF&&type in pendingXF?pendingXF[type]:applied;
+    selectOptions(xfLabels[type],xf[type].choices.map(function(entry){return {title:entry.title,value:entry.value,selected:entry.value===choice};}),function(v){
+     if(!pendingXF)pendingXF={};
+     if(v===applied)delete pendingXF[type];else pendingXF[type]=v;
+     if(!Object.keys(pendingXF).length)pendingXF=null;
      renderFilters();updateStatus(pendingXF?'Натисніть «Застосувати»':'');
     });
     return;
@@ -2136,8 +2173,8 @@ function Page(o) {
    pairs=[];
    Object.keys(xfLabels).forEach(function(key){
     var field=xf[key];if(!field)return;
-    var pending=pendingXF&&pendingXF.key===key;
-    var val=pending?pendingXF.value:field.active;
+    var pending=pendingXF&&key in pendingXF;
+    var val=pending?pendingXF[key]:key==='god'&&localYear?localYear:field.active;
     var opt=field.choices.filter(function(c){return c.value===val;})[0];
     pairs.push([key,xfLabels[key]+(val&&opt?': '+opt.title:'')+(pending?' *':'')]);
    });
@@ -3413,7 +3450,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.51',[
+ openMenuGroup('UA Search 1.5.52',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3488,7 +3525,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.51 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.52 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
