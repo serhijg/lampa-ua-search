@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.60',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.61',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.60] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.61] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -391,7 +391,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.60] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.61] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -717,7 +717,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.60]');
+  a.unshift('[UA Search 1.5.61]');
   console.log.apply(console,a);
  }
 }
@@ -1876,6 +1876,7 @@ function Page(o) {
    '</div>'
   );
 
+  if(hasFlixPoster(it))el.addClass('uas133-flix-card');
   var p=posterUrl(it);
 
   if(p) {
@@ -1936,6 +1937,8 @@ function Page(o) {
 
   if(uaDirect)visibleItems=visibleItems.filter(function(it){return it.media_type!=='person';}).concat(visibleItems.filter(function(it){return it.media_type==='person';}));
   var grid=$('<div class="uas133-grid"></div>');
+  // Mixed history keeps a single column width for remote navigation.
+  if(visibleItems.every(hasFlixPoster))grid.addClass('uas133-flix-grid');
   var split=uaDirect&&visibleItems.some(function(it){return it.media_type==='person';});
   if(split&&visibleItems[0].media_type!=='person')body.append($('<div class="uas133-heading"></div>').text('Фільми та серіали'));
   visibleItems.forEach(function(it,index) {
@@ -2343,6 +2346,9 @@ function Page(o) {
  }
  var selectedSeason=0,selectedEpisode=0,selectedVoice='';
  var episodeRows=[],episodeRowCursor=0,episodeColCursor=0;
+ function hasFlixPoster(item){
+  return !!item&&(item.external_source==='UAFLIX'||/^https:\/\/(?:www\.)?uafix\.(?:net|cc)\//i.test(item.url||''));
+ }
  function isUASerials(item) {
   return !!(item && /^https:\/\/(?:www\.)?(?:uaserials\.com|cikava-ideya\.top|uafix\.(?:cc|net))\//i.test(item.url || ''));
  }
@@ -2459,6 +2465,7 @@ function Page(o) {
   actionBar=$('<div class="uas133-actions" role="group" aria-label="Дії"></div>');
   var head=$('<div class="uas133-detail-head"></div>');
   var image=$('<div class="uas133-detail-poster"></div>');
+  if(hasFlixPoster(selected))image.addClass('uas133-flix-detail');
   var p=posterUrl(selected);
   if(p)image.css('background-image','url("'+p.replace(/"/g,'%22')+'")');
   var info=$('<div class="uas133-detail-info"></div>');
@@ -3655,7 +3662,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.60',[
+ openMenuGroup('UA Search 1.5.61',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3726,11 +3733,16 @@ function init(){
  var css='.uas133-page{height:100%}.uas133-filters{display:flex;flex-wrap:wrap;gap:.7em;padding:1.2em 3em .4em}.uas133-filter{padding:.65em 1em;border-radius:.5em;background:#303642;color:#fff}.uas133-filter.focus{background:#fff;color:#111}.uas133-status{padding:.4em 3em;font-size:.9em;opacity:.7}.uas133-body{padding:1em 3em 4em}.uas133-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1.2em}.uas133-card{min-width:0;padding:.4em;border-radius:.6em}.uas133-card.focus{background:#fff;color:#111}.uas133-poster{aspect-ratio:2/3;background:#252a35 center/cover no-repeat;border-radius:.35em}.uas133-name{font-size:1.1em;font-weight:600;margin-top:.5em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.uas133-meta{font-size:.9em;opacity:.7;margin-top:.3em}.uas133-empty{padding:2em;opacity:.7}.uas133-search{padding:.7em 1em;margin:.5em;border-radius:.5em;background:#1f6feb;color:#fff}.uas133-detail{padding:1.5em 3em 5em}.uas133-detail-head{display:flex;gap:2em;margin-bottom:1.5em}.uas133-detail-poster{width:13em;min-width:13em;aspect-ratio:2/3;background:#252a35 center/cover no-repeat;border-radius:.5em}.uas133-genres:not(:empty){margin-top:.55em;line-height:1.35}.uas133-detail-info{flex:1;min-width:0}.uas133-detail-title{font-size:2em;font-weight:700;margin-bottom:.4em}.uas133-age{display:inline-block;margin:.65em 0;padding:.35em .7em;border:1px solid rgba(255,255,255,.45);border-radius:.35em;font-weight:600}.uas133-description{font-size:1.05em;line-height:1.5;max-width:55em;margin-top:1em}.uas133-reactions{font-size:1.2em;margin:1em 0}.uas133-heading{font-size:1.4em;font-weight:700;margin:1em 0 .6em}.uas133-cast{display:flex;gap:1em;overflow-x:auto;margin-bottom:1.5em}.uas133-actor{width:8em;min-width:8em}.uas133-actor-photo{width:100%;aspect-ratio:2/3;background:#252a35 center/cover no-repeat;border-radius:.4em}.uas133-stream-status{opacity:.7;font-size:.9em;margin-top:1em}.uas133-detail-info{min-width:0;flex:1;align-self:center}.uas133-detail-head{margin-bottom:1.4em}.uas133-actions{display:flex;align-items:center;position:relative;gap:.6em;overflow-x:auto;scrollbar-width:none;padding:.65em .15em;margin-top:.55em}.uas133-actions::-webkit-scrollbar{display:none}.uas133-action{flex:none;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 1em;height:3.1em;border-radius:1em;background:rgba(12,16,24,.68);color:white;transition:background-color .16s,color .16s}.uas133-action svg{width:1.55em;height:1.55em;flex:none}.uas133-action span{display:block;max-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:0;transition:opacity .16s,margin .18s,max-width .2s ease-out}.uas133-action.focus{background:#fff;color:#161921;box-shadow:0 .18em .55em rgba(0,0,0,.22)}.uas133-action.focus span{max-width:19em;max-width:min(19em,52vw);margin-left:.68em;opacity:1}.uas133-action[aria-pressed=true] svg{color:#79d7ff}.uas133-action.focus[aria-pressed=true] svg{color:#076690}.uas133-action[data-action=later][aria-pressed=true] svg{fill:currentColor}.uas133-cast{padding:.4em 0}.uas133-actor{overflow-wrap:anywhere}.uas133-actor.focus{background:#fff;color:#171a21;border-radius:.4em}.uas133-detail-summary[data-expanded="1"]{max-height:42vh;overflow-y:auto}.uas133-detail-summary{box-sizing:content-box;max-height:6em;overflow:hidden;border-radius:.5em;padding:0 .65em;margin:.65em -.65em}.uas133-detail-summary[data-expanded="0"]{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}.uas133-detail-summary.focus{outline:2px solid #fff;background:rgba(255,255,255,.08)}.uas133-episode-track{display:flex;gap:1em;overflow-x:auto;padding:.4em .2em 1em;margin-bottom:1.3em}.uas133-episode{width:13em;min-width:13em;padding:.4em;border-radius:.6em;background:#252b36}.uas133-episode.focus{background:#fff;color:#111}.uas133-episode-active{outline:2px solid #24b8df}.uas133-episode-image{width:100%;aspect-ratio:16/9;background:#202733 center/cover no-repeat;border-radius:.35em;display:flex;align-items:center;justify-content:center}.uas133-episode-placeholder{font-size:2em;opacity:.5}.uas133-episode-name{font-size:1em;font-weight:600;margin-top:.6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.true--mobile .uas133-grid{grid-template-columns:repeat(3,minmax(0,1fr))}';
  css += '@media(max-aspect-ratio: 1/1){.uas133-detail-head{flex-wrap:wrap}.uas133-detail-info{flex-basis:100%}.uas133-detail-head .uas133-detail-poster{flex-basis:7em;height:10.5em}}';
  css += '.uas133-grid{display:flex!important;flex-wrap:wrap;gap:0!important;margin:0 -.5em}.uas133-grid>.uas133-card{box-sizing:border-box;flex:0 0 20%;width:20%;max-width:20%;padding:.5em}.uas133-poster,.uas133-actor-photo{height:0;padding-top:150%;position:relative;aspect-ratio:auto}.uas133-actor-photo>div{position:absolute;inset:0}.uas133-episode-image{height:0;padding-top:56.25%;position:relative;aspect-ratio:auto}.uas133-detail-poster{height:19.5em;aspect-ratio:auto}body.true--mobile .uas133-grid>.uas133-card{flex-basis:33.333%;width:33.333%;max-width:33.333%}';
+ css += '.uas133-grid.uas133-flix-grid>.uas133-card{flex:0 0 33.333%;width:33.333%;max-width:33.333%}'+
+  '.uas133-flix-card .uas133-poster,.uas133-detail-poster.uas133-flix-detail{background-size:contain;background-position:center;background-repeat:no-repeat}'+
+  '.uas133-flix-grid .uas133-poster{padding-top:56.25%}'+
+  '.uas133-detail-head .uas133-detail-poster.uas133-flix-detail{width:22em;min-width:0;flex:0 0 22em;height:12.375em;align-self:center}'+
+  '@media(max-width:800px){.uas133-detail-head .uas133-detail-poster.uas133-flix-detail{flex-basis:14em;width:14em;height:7.875em}}';
  function ensureStyle(){if(document.getElementById('uas133-style'))return;var style=document.createElement('style');style.id='uas133-style';style.type='text/css';style.appendChild(document.createTextNode(css));document.head.appendChild(style);}
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.60 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.61 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
