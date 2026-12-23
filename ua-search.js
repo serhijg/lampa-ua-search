@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.66',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.67',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.66] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.67] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -391,7 +391,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.66] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.67] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -717,7 +717,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.66]');
+  a.unshift('[UA Search 1.5.67]');
   console.log.apply(console,a);
  }
 }
@@ -1556,8 +1556,8 @@ function Page(o) {
  var section=EXTERNAL_SOURCES[category.slice(4)];
  var linkedPages=!!(section&&section.linkedPages);
  var uaDirect=/^ext_uaserials(?:_series)?$/.test(category)&&!!query;
- var flixSearch=/^ext_uafix(?:_series)?$/.test(category)&&query.trim();
- var flixFilters=/^ext_uafix(?:_series)?$/.test(category)&&!query;
+ var flixSearch=/^ext_uafix(?:_series|_cartoons|_animated_series)?$/.test(category)&&query.trim();
+ var flixFilters=/^ext_uafix(?:_series|_cartoons|_animated_series)?$/.test(category)&&!query;
  var xf=null,pendingXF=null,xfLocal={},localRatingSort=false;
  var collections={genre:[],year:[]},flixRating=0;
  var uaMovieFilters=category==='ext_uaserials'&&!query;
@@ -1887,7 +1887,7 @@ function Page(o) {
    '</div>'
   );
 
-  if(/^ext_uafix(?:_series)?$/.test(category)&&hasFlixPoster(it))el.addClass('uas133-flix-card');
+  if(/^ext_uafix(?:_series|_cartoons|_animated_series)?$/.test(category)&&hasFlixPoster(it))el.addClass('uas133-flix-card');
   var p=posterUrl(it);
 
   if(p) {
@@ -1952,7 +1952,7 @@ function Page(o) {
   if(uaDirect)visibleItems=visibleItems.filter(function(it){return it.media_type!=='person';}).concat(visibleItems.filter(function(it){return it.media_type==='person';}));
   var grid=$('<div class="uas133-grid"></div>');
   // Layout depends on the section, even when every saved title comes from UAFLIX.
-  if(/^ext_uafix(?:_series)?$/.test(category))grid.addClass('uas133-flix-grid');
+  if(/^ext_uafix(?:_series|_cartoons|_animated_series)?$/.test(category))grid.addClass('uas133-flix-grid');
   var split=uaDirect&&visibleItems.some(function(it){return it.media_type==='person';});
   if(split&&visibleItems[0].media_type!=='person')body.append($('<div class="uas133-heading"></div>').text('Фільми та серіали'));
   var marks=posterState();
@@ -2970,7 +2970,9 @@ var EXTERNAL_SOURCES={
  uaserials_series:{name:'UASerials · Серіали',url:'https://uaserials.com/series/'},
  cikava:{name:'Цікава Ідея',url:'https://cikava-ideya.top/'},
  uafix:{name:'UAFLIX · Фільми',catalog:'https://uafix.net/film/',url:'https://uafix.net/films/',linkedPages:true},
- uafix_series:{name:'UAFLIX · Серіали',url:'https://uafix.net/serials/',linkedPages:true}
+ uafix_series:{name:'UAFLIX · Серіали',url:'https://uafix.net/serials/',linkedPages:true},
+ uafix_cartoons:{name:'UAFLIX · Мультфільми',url:'https://uafix.net/cartoons/',mediaType:'movie',linkedPages:true},
+ uafix_animated_series:{name:'UAFLIX · Мультсеріали',catalog:'https://uafix.net/serials/multseial/',url:'https://uafix.net/serials/',mediaType:'tv',linkedPages:true}
 };
 // Only use metadata already available on this device or in the current response.
 var titleInfoCache=null,titleInfoKey='ua_card_info_v1';
@@ -3343,7 +3345,8 @@ function externalList(cat,page,options){
       if(isFlix){
        var link=new URL(url);
        if(!/^\/(?:films|serials|cartoons|anime)\/[^/]+\/?$/.test(link.pathname)||(!story&&link.pathname.indexOf(base.pathname)!==0))continue;
-       if(story&&a.closest&&a.closest('nav,header,footer,.xfsort-select'))continue;
+       if((story||src.mediaType)&&a.closest&&a.closest('nav,header,footer,.xfsort-select'))continue;
+       if(link.pathname==='/serials/multseial/')continue;
        url=link.origin+link.pathname;
        if(seen[url])continue;
       }
@@ -3720,7 +3723,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.66',[
+ openMenuGroup('UA Search 1.5.67',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3743,7 +3746,13 @@ function openMenuGroup(title,choices,sub){
   if(value.indexOf('watch_')===0)return show('',value,item.title);
   if(value==='group_uakino')return setTimeout(function(){openMenuGroup('UA Kino',[{title:'⌕ Пошук',value:'search'}].concat(CATS.map(function(c){return {title:c[1],value:c[0]};})),true);},100);
   if(value==='group_uafix')return setTimeout(function(){
-   openMenuGroup('UAFLIX',[{title:'⌕ Пошук',value:'find_ext_uafix'},{title:'Фільми',value:'ext_uafix'},{title:'Серіали',value:'ext_uafix_series'}],true);
+   openMenuGroup('UAFLIX',[
+    {title:'⌕ Пошук',value:'find_ext_uafix'},
+    {title:'Фільми',value:'ext_uafix'},
+    {title:'Серіали',value:'ext_uafix_series'},
+    {title:'Мультфільми',value:'ext_uafix_cartoons'},
+    {title:'Мультсеріали',value:'ext_uafix_animated_series'}
+   ],true);
   },100);
   if(value==='group_uaserials')return setTimeout(function(){openMenuGroup('UA Serials',[
    {title:'⌕ Пошук',value:'find_ext_uaserials'},
@@ -3803,7 +3812,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.66 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.67 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
