@@ -4,7 +4,7 @@
   try{
    var key='uas_debug_v1', rows=JSON.parse(root.localStorage.getItem(key)||'[]');
    if(!Array.isArray(rows))rows=[];
-   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.47',data:d});
+   rows.unshift({time:new Date().toISOString(),stage:stage,version:'1.5.48',data:d});
    root.localStorage.setItem(key,JSON.stringify(rows.slice(0,20)));
   }catch(e){}
  }
@@ -241,7 +241,7 @@
      var frames=doc.querySelectorAll('iframe'), publicFrames=0;
      for(var k=0;k<frames.length;k++){if(frames[k].hasAttribute('src')||frames[k].hasAttribute('data-src'))publicFrames++;}
      var diagnostic={htmlLength:html.length,controls:doc.querySelectorAll('player-control').length,frames:frames.length,framesWithSource:publicFrames,tabs:tabs.length,candidates:candidates.length};
-     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.47] Locate diagnostic',JSON.stringify(diagnostic));
+     if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.48] Locate diagnostic',JSON.stringify(diagnostic));
      tabs.slice(0,8).forEach(function(tab,index){
       var reason='unknown';
       if(!tab||typeof tab!=='object')reason='invalid-tab';
@@ -357,7 +357,7 @@
     diagnostic.messageKind=diagnostic.bodyCode===429?'rate-limit':diagnostic.bodyCode?'access-error':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission|доступ заборонено/i.test(plain)?'access-error':/not found|404/i.test(plain)?'not-found':/too many requests|429|rate limit/i.test(plain)?'rate-limit':/error|failed|unavailable/i.test(plain)?'error':plain?'other-text':'empty';
     diagnostic.shortResponse=!short?'empty':/^(?:\s*<)/.test(short)?'markup':/^(?:\{|\[)/.test(short)?'json':/forbidden|unauthori[sz]ed|access denied|not allowed|invalid token|expired|permission/i.test(short)?'access-error':/not found|404/i.test(short)?'not-found':/too many requests|429|rate limit/i.test(short)?'rate-limit':/error|failed|unavailable/i.test(short)?'error':'other-text';
    }
-   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.47] Tortuga diagnostic',JSON.stringify(diagnostic));
+   if(typeof console!=='undefined'&&console.log)console.log('[UA Search 1.5.48] Tortuga diagnostic',JSON.stringify(diagnostic));
    diagnostic.elapsedMs=responseInfo.elapsedMs||0;diagnostic.rawType=responseInfo.rawType||'unknown';
    var accessError=playbackAccessError(responseInfo.status,diagnostic.messageKind);
    if(accessError){
@@ -665,7 +665,7 @@ var DEBUG = true;
 function log() {
  if(DEBUG && window.console) {
   var a = Array.prototype.slice.call(arguments);
-  a.unshift('[UA Search 1.5.47]');
+  a.unshift('[UA Search 1.5.48]');
   console.log.apply(console,a);
  }
 }
@@ -908,59 +908,17 @@ function metadata(it) {
  return p.join(' · ');
 }
 
-function parseAttributes(s) {
- var out = {};
- var re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
- var m;
-
- while((m=re.exec(s)))
-  out[m[1]] = m[2].replace(/^"|"$/g,'');
-
- return out;
-}
-
-function parseMaster(text,url) {
- var lines = String(text).split(/\r?\n/);
- var qualities = [];
-
- for(var i=0;i<lines.length;i++) {
-  var line = lines[i].trim();
-
-  if(line.indexOf('#EXT-X-STREAM-INF:')!==0)
-   continue;
-
-  var a = parseAttributes(line.substring(18));
-  var next = '';
-
-  for(var j=i+1;j<lines.length;j++) {
-   var v = lines[j].trim();
-
-   if(v && v.charAt(0)!=='#') {
-    next = v;
-    break;
-   }
-  }
-
-  if(!next) continue;
-
-  var height = Number(
-   (a.RESOLUTION || '').split('x')[1]
-  ) || 0;
-
-  qualities.push({
-   name:height ? height+'p' : 'Варіант',
-   height:height,
-   bandwidth:Number(a.BANDWIDTH)||0,
-   url:absolute(next,url)
-  });
+// Keep the whole master playlist so the player can switch variants and audio.
+function defaultStreamUrl(candidates){
+ var first='';
+ for(var i=0;i<candidates.length;i++){
+  var entry=candidates[i],url=entry&&entry.url;
+  if(!url)continue;
+  if(!first)first=url;
+  if(entry.adaptive===true||/^(auto|adaptive)$/i.test(entry.quality||'')||
+     /\/(?:master|adaptive|auto)\.(?:m3u8|mpd)(?:[?#]|$)/i.test(url))return url;
  }
-
- qualities.sort(function(a,b) {
-  return b.height-a.height ||
-   b.bandwidth-a.bandwidth;
- });
-
- return qualities;
+ return first;
 }
 
 function episodeNumber(v) {
@@ -1118,10 +1076,8 @@ function watchEvent(ev){
  watchSave(w.it,w.s,w.e,v.currentTime,v.duration,done);
 }
 ['playing','waiting','seeking','seeked','timeupdate','pause','ended'].forEach(function(event){document.addEventListener(event,watchEvent,true);});
-function playStream(it,stream,quality) {
- var url = quality && quality.url ?
-  quality.url : stream.url;
-
+function playStream(it,stream) {
+ var url = stream.url;
  var item = {
   title:titleOf(it),
   url:url,
@@ -1501,8 +1457,6 @@ function Page(o) {
  var selected=null;
  var uaCatalog=null,detailLoading=false,detailError='',externalCandidates=[],detailModalOpen=false;
  var stream=null;
- var qualities=[];
- var selectedQuality=null;
 
  var page=0;
  var loading=false;
@@ -2233,17 +2187,18 @@ function Page(o) {
  function accessDenied(error){
   return !!window.UASerialsTortuga.denial(error)||!!(error&&error.bodyCode)||/Сервер відмовив у доступі|Сервер обмежив частоту запитів/.test(error&&error.message||'');
  }
- function playbackOptions(fresh){
+ function checkPlaybackAccess(fresh){
+  if(/\.mp4(?:[?#]|$)/i.test(fresh.url))return Promise.resolve(fresh);
   return http(fresh.url,false).then(function(text){
    var code=window.UASerialsTortuga.denial(text);
    if(code)throw window.UASerialsTortuga.accessFailure(code);
-   return {stream:fresh,qualities:parseMaster(text,fresh.url)};
+   return fresh;
   }).catch(function(error){
    if(accessDenied(error)){
     window.UASerialsTortuga.debugRecord('manifest',{status:error.status,outcome:'denied'});
     throw error;
    }
-   return {stream:fresh,qualities:[]};
+   return fresh;
   });
  }
  function uaBrowserFallback(){return false;}
@@ -2256,8 +2211,8 @@ function Page(o) {
    note('Якщо браузер не відкрився, відкрийте UA Serials вручну');
   }catch(e){note(e.message);}
  }
- function playSelected(){if(uaBrowserFallback())return openUaOriginal();openEpisodeQuality(false);}
- function openEpisodeQuality(serialMode,restart){
+ function playSelected(){if(uaBrowserFallback())return openUaOriginal();startPlayback(false);}
+ function startPlayback(serialMode,restart){
   if(!selected)return;
   if(uaBrowserFallback())return openUaOriginal();
   if(accessDenied(Error(detailError)))return note(detailError);
@@ -2266,7 +2221,7 @@ function Page(o) {
   if(detailLoading||detailModalOpen)return note('Завантаження відео…');
   var item=selected,token=++detailRequest,sn=selectedSeason,en=selectedEpisode;
   var focusRow=episodeRowCursor,focusCol=episodeColCursor;
-  detailLoading=true;detailError='';qualities=[];selectedQuality=null;renderDetails();
+  detailLoading=true;detailError='';renderDetails();
   function current(){return !destroyed&&token===detailRequest&&selected===item&&view==='detail';}
   function restore(){
    if(!current())return;
@@ -2283,25 +2238,12 @@ function Page(o) {
    if(!current())return;
    if(!fresh||!fresh.url)throw Error('Відеопосилання серії не отримано');
    if(serialMode&&!isUASerials(item)&&fresh.data&&fresh.data.current&&fresh.data.current.episode&&Number(fresh.data.current.episode)!==en)throw Error('Джерело повернуло іншу серію');
-   return playbackOptions(fresh);
+   return checkPlaybackAccess(fresh);
   }).then(function(result){
    if(!result||!current())return;
-   stream=result.stream;qualities=result.qualities;detailLoading=false;detailModalOpen=true;renderDetails();
-   var options=[{title:'Auto (адаптивна)',value:-1,selected:true}].concat(qualities.map(function(q,i){return {title:q.name,value:i};}));
-   Lampa.Select.show({
-    title:(serialMode?'Сезон '+sn+' · Серія '+en:titleOf(item))+' · Якість',items:options,
-    onBack:function(){detailModalOpen=false;setTimeout(restore,70);},
-    onSelect:function(option){
-     detailModalOpen=false;
-     try{Lampa.Select.hide();}catch(e){}
-     if(!current())return;
-     var quality=option.value<0?null:result.qualities[option.value];
-     if(option.value>=0&&!quality)return;
-     selectedQuality=quality;
-     watchStart(item,serialMode?sn:0,serialMode?en:0,restart);
-     playStream({title:titleOf(item)+(serialMode?' · Сезон '+sn+' · Серія '+en:'')},result.stream,quality);
-    }
-   });
+   stream=result;detailLoading=false;renderDetails();
+   watchStart(item,serialMode?sn:0,serialMode?en:0,restart);
+   playStream({title:titleOf(item)+(serialMode?' · Сезон '+sn+' · Серія '+en:'')},stream);
   }).catch(function(error){
    if(!current())return;
    if(hideDeniedTitle(item,error)){leaveHiddenTitle();return;}
@@ -2311,7 +2253,7 @@ function Page(o) {
  function loadEpisode(){
   if(!selected)return;
   var item=selected,token=++detailRequest,focusRow=episodeRowCursor,focusCol=episodeColCursor;
-  stream=null;qualities=[];selectedQuality=null;detailLoading=false;detailError='';
+  stream=null;detailLoading=false;detailError='';
   if(isUASerials(item)){
    try{setUaStream();renderDetails();}catch(e){detailError=e.message;renderDetails();}
    return;
@@ -2384,7 +2326,7 @@ function Page(o) {
   if(watched)info.append(watchBar(watched));
   var playLabel=uaBrowserFallback()?'Відкрити на UA Serials':watched&&!watched.done&&watched.pos?'Продовжити з '+watchTime(watched.pos):'Дивитися';
   addDetailControl('play',playLabel,function(){
-   if(seasons.length)openEpisodeQuality(true);
+   if(seasons.length)startPlayback(true);
    else playSelected();
   });
   if(selected.url){
@@ -2401,7 +2343,7 @@ function Page(o) {
     }else watchSave(selected,0,0,watched?watched.pos:0,watched?watched.dur:0,true);
     renderDetails();
    },!!(watched&&watched.done));
-   if(watched&&!uaBrowserFallback())addDetailControl('restart','Дивитися спочатку',function(){openEpisodeQuality(false,true);});
+   if(watched&&!uaBrowserFallback())addDetailControl('restart','Дивитися спочатку',function(){startPlayback(false,true);});
   }
   if(isUASerials(selected)&&!uaCatalog&&Array.isArray(selected.uaAudioNames)&&selected.uaAudioNames.length){
    if(selected.uaAudioNames.indexOf(selectedVoice)<0)selectedVoice=selected.uaAudioNames[0];
@@ -2417,14 +2359,14 @@ function Page(o) {
      if(!entry.voices.some(function(v){return v.name===voice;}))return;
      selectedVoice=voice;
      // Switch only the already loaded catalog; no quality probe on selection.
-     ++detailRequest;qualities=[];selectedQuality=null;
+     ++detailRequest;
      try{setUaStream();renderDetails();}catch(e){detailError=e.message;renderDetails();}
     });
    });
   }
   if(externalCandidates.length>1)addDetailControl('source','Джерело відео',function(){
    selectOptions('Джерело відео',externalCandidates.map(function(candidate,index){return {title:'Варіант '+(index+1),value:index};}),function(index){
-    stream={url:externalCandidates[index].url,data:{},seasons:[]};qualities=[];selectedQuality=null;++detailRequest;renderDetails();
+    stream={url:externalCandidates[index].url,data:{},seasons:[]};++detailRequest;renderDetails();
    });
   });
   addDetailControl('back','До каталогу',closeDetails);
@@ -2450,7 +2392,7 @@ function Page(o) {
      card.attr('data-episode-row',rowIndex).attr('data-episode-col',colIndex);
      card.on('hover:enter',function(){
       selectedSeason=se.number;selectedEpisode=ep.number;selectedVoice='';
-      episodeRowCursor=rowIndex;episodeColCursor=colIndex;openEpisodeQuality(true);
+      episodeRowCursor=rowIndex;episodeColCursor=colIndex;startPlayback(true);
      });
      card.on('hover:focus',function(){
       zone='detail';detailCursor=detailControls.indexOf(card[0]);
@@ -2469,7 +2411,7 @@ function Page(o) {
    var oldRow=episodeRows[episodeRowCursor];
    if(oldRow&&oldRow.length)detailCursor=oldRow[Math.min(episodeColCursor,oldRow.length-1)];
   }else if(previous)detailCursor=actionCount;
-  detail.append($('<div class="uas133-stream-status"></div>').text(detailError?'Помилка: '+detailError:stream&&stream.blocked?stream.blocked:detailLoading?'Завантаження відео…':stream?(qualities.length?'Доступних варіантів: '+qualities.length:'Якість можна обрати під час запуску'):'Завантаження потоку…'));
+  detail.append($('<div class="uas133-stream-status"></div>').text(detailError?'Помилка: '+detailError:stream&&stream.blocked?stream.blocked:detailLoading?'Завантаження відео…':stream?'':'Завантаження потоку…'));
   try{scroll.minus(false);Lampa.Layer.update();}catch(e){}
   if(started&&active())setTimeout(function(){if(!detailModalOpen&&controllerName()==='content')restoreFocus();},70);
  }
@@ -2595,7 +2537,7 @@ function Page(o) {
   detailModalOpen=false;uaCatalog=null;detailLoading=false;detailError='';externalCandidates=[];
   if(isUASerials(it)){var fields=uaCardFields(it.title||it.name,false);if(fields.title)it.title=fields.title;if(fields.original&&!it.original_title)it.original_title=fields.original;if(fields.year&&!it.year)it.year=fields.year;if(fields.rating&&!it.rating)it.rating=fields.rating;}
   detailControls=[];actionCursor=0;
-  selected=it;stream=null;qualities=[];selectedQuality=null;selectedSeason=0;selectedEpisode=0;selectedVoice='';episodeRowCursor=0;episodeColCursor=0;detailCursor=0;
+  selected=it;stream=null;selectedSeason=0;selectedEpisode=0;selectedVoice='';episodeRowCursor=0;episodeColCursor=0;detailCursor=0;
   view='detail';zone='detail';filterBar.hide();statusBar.hide();body.hide();detail.show();
   try{scroll.reset();}catch(e){}
   renderDetails();
@@ -2623,7 +2565,7 @@ function Page(o) {
     if(destroyed||token!==detailRequest||view!=='detail'||selected!==it)return;
     detailLoading=false;
     if(!data.streams.length){detailError='Відео цього джерела поки недоступне';renderDetails();return;}
-    externalCandidates=data.streams;stream={url:data.streams[0].url,data:{},seasons:[]};renderDetails();
+    externalCandidates=data.streams;stream={url:defaultStreamUrl(data.streams),data:{},seasons:[]};renderDetails();
    }).catch(function(error){
     if(destroyed||token!==detailRequest||view!=='detail'||selected!==it)return;
     detailLoading=false;detailError=error.message;renderDetails();
@@ -2645,7 +2587,7 @@ function Page(o) {
   }
   clearTimeout(castTimer);afterLookup=null;
   detailModalOpen=false;detailRequest++;
-  uaCatalog=null;stream=null;qualities=[];selectedQuality=null;
+  uaCatalog=null;stream=null;
   view='catalog';
   zone='tiles';
   selected=null;
@@ -3438,7 +3380,7 @@ function debugMenu(){
  }});
 }
 function menu(){
- openMenuGroup('UA Search 1.5.47',[
+ openMenuGroup('UA Search 1.5.48',[
   {title:'Мої списки',value:'group_lists'},
   {title:'UA Serials',value:'group_uaserials'},
   {title:'UAFLIX',value:'group_uafix'},
@@ -3513,7 +3455,7 @@ function init(){
  var previousStyle=document.getElementById('uas133-style');if(previousStyle)previousStyle.parentNode.removeChild(previousStyle);
  ensureStyle();
  var ready=false;
- function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.47 активовано');}
+ function start(){if(ready)return;ready=true;addMenu();setInterval(function(){try{ensureStyle();addMenu();addSearch();}catch(e){log(e.message);}},2000);note('UA Search 1.5.48 активовано');}
  if(window.appready)start();
  else Lampa.Listener.follow('app',function(e){if(e.type==='ready')start();});
 }
